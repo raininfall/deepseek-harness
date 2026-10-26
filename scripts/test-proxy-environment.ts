@@ -20,6 +20,9 @@
  * Real-API e2e is cleared too. Before proxy support existed every request connected directly and
  * that suite passed, so a direct connection is the environment it is known to work in; leaving the
  * ambient proxy in place would newly stake it on the proxy reaching the provider.
+ *
+ * The setup also sets `DSH_SYSTEM_PROXY=off`: the host's macOS network settings are a fourth
+ * ambient source, and no suite should inherit the machine's routing decision.
  * @module
  */
 
@@ -29,6 +32,9 @@ import { PROXY_ENV_NAMES } from '../packages/util/http-proxy/src/policy.ts'
 
 /** The flag a Node process reads before honoring the names above; ambient in the same way. */
 const NODE_PROXY_FLAG = 'NODE_USE_ENV_PROXY'
+
+/** The switch that keeps the host's operating-system proxy settings out of a suite. */
+export const SYSTEM_PROXY_SWITCH = 'DSH_SYSTEM_PROXY'
 
 /** This module's path as a `setupFiles` entry, so its own wiring test names it once. */
 export const TEST_PROXY_SETUP_FILE = './scripts/test-proxy-environment.ts'
@@ -57,6 +63,9 @@ export function clearAmbientProxyEnv(env: NodeJS.ProcessEnv): string[] {
     cleared.push(name)
     Reflect.deleteProperty(env, name)
   }
+  // A developer's Mac may carry a PAC or a static proxy in its network settings. No test needs the
+  // host's routing decision, and a suite that wants one installs it explicitly.
+  env[SYSTEM_PROXY_SWITCH] = 'off'
   return cleared
 }
 

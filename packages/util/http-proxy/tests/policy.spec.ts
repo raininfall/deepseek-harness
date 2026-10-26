@@ -204,8 +204,26 @@ describe('bypassesProxy', () => {
     expect(bypassesProxy('[::1]:3000', new URL('http://[::1]:4000/a'))).toBe(false)
   })
 
-  it('does not match CIDR notation, so an OS bypass list must be rewritten as suffixes', () => {
-    expect(bypassesProxy('10.0.0.0/8', new URL('http://10.1.2.3/a'))).toBe(false)
+  it('matches an IPv4 CIDR entry, including the short form macOS writes', () => {
+    expect(bypassesProxy('10.0.0.0/8', new URL('http://10.1.2.3/a'))).toBe(true)
+    expect(bypassesProxy('192.168.0.0/16', new URL('http://192.168.4.5/a'))).toBe(true)
+    expect(bypassesProxy('169.254/16', new URL('http://169.254.169.254/latest'))).toBe(true)
+    expect(bypassesProxy('0.0.0.0/0', new URL('http://10.1.2.3/a'))).toBe(true)
+  })
+
+  it('does not match an IPv4 address outside the CIDR entry', () => {
+    expect(bypassesProxy('192.168.0.0/16', new URL('http://192.169.0.1/a'))).toBe(false)
+    expect(bypassesProxy('10.0.0.0/8', new URL('http://11.0.0.1/a'))).toBe(false)
+  })
+
+  it('ignores a CIDR entry it cannot read rather than matching everything', () => {
+    for (const entry of ['10.0.0.0/33', '10.0.0.0/abc', '10.0.999.0/8', '10.0.0.0/8/8', '10.0.0.0.0/8', '/8', 'example.com/8']) {
+      expect(bypassesProxy(entry, new URL('http://10.1.2.3/a'))).toBe(false)
+    }
+  })
+
+  it('does not match an IPv6 CIDR entry, which the documented vocabulary excludes', () => {
+    expect(bypassesProxy('fd00::/8', new URL('http://[fd00::1]/a'))).toBe(false)
   })
 
   it('skips blank and bracket-only entries', () => {

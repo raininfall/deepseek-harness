@@ -14,13 +14,19 @@ describe('ambient proxy environment', () => {
       PATH: '/usr/bin',
     }
     expect(clearAmbientProxyEnv(env)).toHaveLength(PROXY_ENV_NAMES.length + 1)
-    expect(env).toEqual({ PATH: '/usr/bin' })
+    expect(env).toEqual({ PATH: '/usr/bin', DSH_SYSTEM_PROXY: 'off' })
   })
 
   it('reports only the names that were set, and touches nothing else', () => {
     const env: NodeJS.ProcessEnv = { all_proxy: 'http://p:1', HOME: '/home/me' }
     expect(clearAmbientProxyEnv(env)).toEqual(['all_proxy'])
-    expect(env).toEqual({ HOME: '/home/me' })
+    expect(env).toEqual({ HOME: '/home/me', DSH_SYSTEM_PROXY: 'off' })
+  })
+
+  it('turns off system proxy discovery even when the host exports a different value', () => {
+    const env: NodeJS.ProcessEnv = { DSH_SYSTEM_PROXY: 'auto', HOME: '/home/me' }
+    expect(clearAmbientProxyEnv(env)).toEqual([])
+    expect(env).toEqual({ HOME: '/home/me', DSH_SYSTEM_PROXY: 'off' })
   })
 
   // A runtime assertion that this process is clear would pass either way: importing the module

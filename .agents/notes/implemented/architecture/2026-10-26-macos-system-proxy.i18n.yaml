@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-10-26-macos-system-proxy.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-26-macos-system-proxy.md
+/agent-note-macos-system-proxy-settings-drive-outbound-routing:
+  en: 0e22c8b65cc5e0de
+  zh: 54573f5d46f1e2e6
+/agent-note-macos-system-proxy-settings-drive-outbound-routing/problem:
+  en: 4bd0809b168ab58a
+  zh: 500893b0a02303a3
+/agent-note-macos-system-proxy-settings-drive-outbound-routing/decision:
+  en: 59adcf42c8b2f028
+  zh: 0d5743a533621a55
+/agent-note-macos-system-proxy-settings-drive-outbound-routing/alternatives-considered:
+  en: 1f613fc9f85079a7
+  zh: 7237e590da47a68d
+/agent-note-macos-system-proxy-settings-drive-outbound-routing/consequences:
+  en: f27e251c0bc6e06f
+  zh: 92d154df6f4bb6c1
+/agent-note-macos-system-proxy-settings-drive-outbound-routing/testing:
+  en: 5d9e36bfe1e494cb
+  zh: cb170e3f9889c9f3

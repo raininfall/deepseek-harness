@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.1-rc.3/async-proxy-route/guide.md
+/:
+  en: 007c0bcf45bf36eb
+  zh: b8f67358ed6727d8
+/proxyroutefor-returns-a-promise:
+  en: 06ef2db22cfec7ce
+  zh: 3b67d08328b78afe
+/proxyroutefor-returns-a-promise/change:
+  en: 2ed5cc1a26d310be
+  zh: c556a72d3e60958a
+/proxyroutefor-returns-a-promise/migration:
+  en: 4cf4d8f6321d22c4
+  zh: 90a2b20760fa5a19

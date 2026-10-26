@@ -7,9 +7,15 @@
  * @module @deepseek-ai/dsh-http-proxy/install
  */
 
-import type { Dispatcher, Pool } from 'undici'
+import type { Dispatcher, Pool, ProxyAgent } from 'undici'
 import {
+  bypassesProxy,
+  DIRECT_POLICY,
+  hasProxyEnvironment,
+  isLoopbackHost,
   isSupportedProxyUrl,
+  mergeBypassList,
+  noProxyFromEnvironment,
   POLICY_ENV_NAMES,
   PROXY_ENV_NAMES,
   proxyForUrl,
@@ -17,10 +23,47 @@ import {
   type EnvLookup,
   type ProxyPolicy,
 } from './policy.ts'
+import type { PacEvaluator } from './pac.ts'
+import type { SystemProxySettings } from './system.ts'
 
+
+/** One installed PAC, together with the report channel and whether it has already spoken. */
+interface PacRuntime {
+  readonly noProxy: string
+  readonly evaluator: PacEvaluator
+  readonly agentFor: (proxy: string) => ProxyAgent
+  readonly report: (message: string) => void
+  reported: boolean
+  /** Evaluations and dispatches started but not yet handed to a proxy agent or the direct pool. */
+  pending: number
+  /** Resolves the disposal wait once {@link pending} reaches zero. */
+  idle: (() => void) | undefined
+}
+
+/**
+ * Track one piece of work that must finish before the PAC runtime can be released.
+ *
+ * @param runtime - the installed PAC runtime.
+ * @returns the release function, which must be called when the work is registered with a transport.
+ */
+function beginPacWork(runtime: PacRuntime): () => void {
+  runtime.pending++
+  return () => {
+    runtime.pending--
+    if (runtime.pending !== 0) return
+    const idle = runtime.idle
+    runtime.idle = undefined
+    idle?.()
+  }
+}
+
+/** The installed routing state: a policy resolved from an environment or the system, or a PAC. */
+type ActivePolicy =
+  | { readonly kind: 'http'; readonly policy: ProxyPolicy }
+  | { readonly kind: 'pac'; readonly runtime: PacRuntime }
 
 /** The active policy, or `undefined` until one is installed. Process-wide, like the dispatcher it tracks. */
-let active: ProxyPolicy | undefined
+let active: ActivePolicy | undefined
 
 /**
  * The proxy environment as the user exported it, or `undefined` when no policy is installed.
@@ -42,9 +85,12 @@ let installed: Dispatcher | undefined
  *
  * A caller that branches on the answer needs the transport that answer assumed, or an install or
  * disposal landing between the two would send the request somewhere the branch did not clear. The
- * proxied arm therefore carries the dispatcher already routing by this policy: it is process-wide
- * and long-lived, so a caller uses it and never closes it. Disposal closes that dispatcher rather
- * than destroying it, so a request already dispatched when a policy is unmounted still finishes.
+ * proxied arm therefore carries the transport already routing by this policy: the global dispatcher
+ * for a fixed policy, or the cached agent for the proxy a PAC named. Either is long-lived, so a
+ * caller uses it and never closes it. Disposal closes that transport rather than destroying it, so
+ * a request already dispatched when a policy is unmounted still finishes. The dispatcher belongs to
+ * this package's undici: send through `undici.fetch` or `undici.request`, as `dsh-web-fetch-http`
+ * does, rather than a fetch implementation from another undici copy.
  */
 export type ProxyRoute =
   | { readonly proxied: true; readonly proxy: string; readonly dispatcher: Dispatcher }
@@ -72,16 +118,61 @@ function h2Options(options: DispatcherOptions): { readonly allowH2?: boolean } {
 }
 
 /**
+ * Report one PAC problem, at most once per installed policy: a broken PAC otherwise repeats the
+ * same warning on every request for the life of the session.
+ *
+ * @param runtime - the PAC the request was evaluated against.
+ * @param message - the operator-facing sentence.
+ */
+function reportPacProblem(runtime: PacRuntime, message: string): void {
+  if (runtime.reported) return
+  runtime.reported = true
+  runtime.report(message)
+}
+
+/**
+ * Resolve one URL through a PAC, applying the same loopback and bypass rules every policy uses.
+ *
+ * @param runtime - the installed PAC runtime.
+ * @param url - the request URL.
+ * @returns the proxy URL to tunnel through, or `undefined` for a direct connection.
+ */
+async function pacProxyFor(runtime: PacRuntime, url: URL): Promise<string | undefined> {
+  if (isLoopbackHost(url.hostname)) return undefined
+  if (bypassesProxy(runtime.noProxy, url)) return undefined
+  const decision = await runtime.evaluator.decide(url)
+  if (decision.kind === 'proxy') return decision.proxyUrl
+  if (decision.kind === 'unsupported') {
+    reportPacProblem(runtime, 'the system proxy auto-configuration returned no usable route; connecting directly')
+  }
+  return undefined
+}
+
+/**
  * Decide how to send one request, and hand back the transport that decision assumed.
  *
  * @param url - the request URL.
  * @returns the proxied route with its proxy URL and dispatcher, or the direct route.
  */
-export function proxyRouteFor(url: URL): ProxyRoute {
-  const policy = active
+export async function proxyRouteFor(url: URL): Promise<ProxyRoute> {
+  const current = active
   const dispatcher = installed
-  if (policy === undefined || dispatcher === undefined) return DIRECT_ROUTE
-  const proxy = proxyForUrl(policy, url)
+  if (current === undefined || dispatcher === undefined) return DIRECT_ROUTE
+  if (current.kind === 'pac') {
+    const done = beginPacWork(current.runtime)
+    try {
+      const proxy = await pacProxyFor(current.runtime, url)
+      return proxy === undefined
+        ? DIRECT_ROUTE
+        : { proxied: true, proxy, dispatcher: current.runtime.agentFor(proxy) }
+    } catch {
+      reportPacProblem(current.runtime, 'the system proxy auto-configuration could not decide a route; connecting directly')
+      return DIRECT_ROUTE
+    } finally {
+      done()
+    }
+  }
+  const proxy = proxyForUrl(current.policy, url)
   return proxy === undefined ? DIRECT_ROUTE : { proxied: true, proxy, dispatcher }
 }
 
@@ -204,7 +295,7 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     // tunnelling while `proxyForUrl()` reported a direct connection — and `mode: 'off'` would be a
     // silent no-op. With nothing installed there is nothing to displace.
     if (previousPolicy === undefined) {
-      active = policy
+      active = { kind: 'http', policy }
       return () => {
         active = previousPolicy
         return Promise.resolve()
@@ -220,7 +311,7 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     const previous = undici.getGlobalDispatcher()
     const direct = new undici.Agent(h2Options(options))
     undici.setGlobalDispatcher(direct)
-    active = policy
+    active = { kind: 'http', policy }
     installed = undefined
     return async () => {
       undici.setGlobalDispatcher(previous)
@@ -236,7 +327,7 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
   const previousInstalled = installed
   const agent = await createPolicyDispatcher(policy, options)
   setGlobalDispatcher(agent)
-  active = policy
+  active = { kind: 'http', policy }
   installed = agent
   return async () => {
     setGlobalDispatcher(previousDispatcher)
@@ -244,6 +335,101 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     installed = previousInstalled
     restoreEnv()
     await agent.close()
+  }
+}
+
+/**
+ * Route this process's outbound HTTP through a PAC.
+ *
+ * The installed dispatcher composes the direct agent with one interceptor: it evaluates the PAC for
+ * each request's URL and delegates to a cached `ProxyAgent` or to the direct pool. Keeping the
+ * decision inside the dispatcher is what makes every plain `fetch()` covered without patching
+ * `globalThis.fetch` and without each caller knowing a PAC exists.
+ *
+ * A PAC URL is evaluated once per process. The PAC runtime is released on disposal, together with
+ * every proxy agent created for it.
+ *
+ * @param env - the launch environment, read for `NO_PROXY`.
+ * @param pacUrl - the validated auto-configuration URL.
+ * @param report - receives a diagnostic the runtime cannot deliver per request.
+ * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
+ * @returns a disposer restoring the previous dispatcher and releasing the PAC runtime.
+ */
+async function installPacPolicy(
+  env: EnvLookup,
+  pacUrl: URL,
+  report: (message: string) => void,
+  options: DispatcherOptions = {},
+): Promise<() => Promise<void>> {
+  const { loadPacEvaluator } = await import('./pac.ts')
+  const evaluator = await loadPacEvaluator(pacUrl)
+  const undici = await import('undici')
+  const h2 = h2Options(options)
+  const direct = new undici.Agent(h2)
+  const proxies = new Map<string, ProxyAgent>()
+  const proxyAgent = (proxy: string): ProxyAgent => {
+    const existing = proxies.get(proxy)
+    if (existing !== undefined) return existing
+    const created = new undici.ProxyAgent({ uri: proxy, ...h2 })
+    proxies.set(proxy, created)
+    return created
+  }
+  const runtime: PacRuntime = {
+    noProxy: mergeBypassList(noProxyFromEnvironment(env)),
+    evaluator,
+    agentFor: proxyAgent,
+    report,
+    reported: false,
+    pending: 0,
+    idle: undefined,
+  }
+  const dispatcher = direct.compose(dispatch => (opts, handler) => {
+    const origin = opts.origin
+    if (origin === undefined) return dispatch(opts, handler)
+    let url: URL
+    try {
+      url = new URL(opts.path, origin)
+    } catch {
+      return dispatch(opts, handler)
+    }
+    const done = beginPacWork(runtime)
+    void pacProxyFor(runtime, url).then(
+      (proxy) => {
+        try {
+          if (proxy === undefined) dispatch(opts, handler)
+          else proxyAgent(proxy).dispatch(opts, handler)
+        } finally {
+          done()
+        }
+      },
+      () => {
+        try {
+          reportPacProblem(runtime, 'the system proxy auto-configuration could not decide a route; connecting directly')
+          dispatch(opts, handler)
+        } finally {
+          done()
+        }
+      },
+    )
+    return true
+  })
+  const { getGlobalDispatcher, setGlobalDispatcher } = undici
+  const previousDispatcher = getGlobalDispatcher()
+  const previousPolicy = active
+  const previousInstalled = installed
+  setGlobalDispatcher(dispatcher)
+  active = { kind: 'pac', runtime }
+  installed = dispatcher
+  return async () => {
+    setGlobalDispatcher(previousDispatcher)
+    active = previousPolicy
+    installed = previousInstalled
+    if (runtime.pending > 0) {
+      await new Promise<void>((resolve) => { runtime.idle = resolve })
+    }
+    await Promise.all([...proxies.values()].map(async (agent) => { await agent.close() }))
+    evaluator.close()
+    await direct.close()
   }
 }
 
@@ -281,13 +467,17 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
  * A worker thread is deliberately NOT served here — see the workflow engine, which runs
  * model-authored scripts and must not receive a proxy URL that may carry credentials.
  *
+ * A PAC decides per host, so no environment value can represent it: a child receives nothing and
+ * connects directly. A static system proxy publishes exactly as an environment proxy does.
+ *
  * @returns names to apply to the child environment, where `undefined` means remove, or an empty
  *   object when no proxy is active.
  */
 export function proxyEnvironmentForChild(): Readonly<Record<string, string | undefined>> {
-  const policy = active
+  const current = active
   const inherited = inheritedProxyEnv
-  if (policy === undefined || policy.source === 'none' || inherited === undefined) return {}
+  if (current === undefined || current.kind === 'pac' || current.policy.source === 'none' || inherited === undefined) return {}
+  const policy = current.policy
   const overlay: Record<string, string | undefined> = { NODE_USE_ENV_PROXY: '1' }
   for (const [field, names] of Object.entries(POLICY_ENV_NAMES)) {
     const resolved = policy[field as keyof typeof POLICY_ENV_NAMES]
@@ -304,7 +494,40 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
 }
 
 /**
- * Resolve this process's proxy policy from `env` and install it.
+ * Build the policy for a static proxy the operating system reported.
+ *
+ * @param env - the launch environment, read for its bypass list.
+ * @param settings - the static proxy fields macOS reported.
+ * @returns the policy to install, with both bypass lists merged.
+ */
+function systemStaticPolicy(
+  env: EnvLookup,
+  settings: Extract<SystemProxySettings, { kind: 'static' }>,
+): ProxyPolicy {
+  return {
+    ...settings.httpProxy === undefined ? {} : { httpProxy: settings.httpProxy },
+    httpsProxy: settings.httpsProxy,
+    noProxy: mergeBypassList(noProxyFromEnvironment(env), settings.exceptions),
+    source: 'system',
+  }
+}
+
+/**
+ * Whether the user turned operating-system proxy discovery off.
+ *
+ * @param env - the launch environment snapshot.
+ * @returns true when `DSH_SYSTEM_PROXY` is `off`.
+ */
+function systemProxyDisabled(env: EnvLookup): boolean {
+  return (env.get('DSH_SYSTEM_PROXY')?.value.trim().toLowerCase() ?? '') === 'off'
+}
+
+/**
+ * Resolve this process's proxy policy and install it.
+ *
+ * Resolution order is the user's environment first, then the operating system (macOS only), then
+ * direct. The system layer is consulted only when the environment names no proxy at all — including
+ * a value resolution refuses, because naming a scheme is itself the user's choice.
  *
  * Resolution, reporting, and installation are one operation because no caller needs them apart: the
  * launcher does all three in sequence before the first plugin mounts, and a policy resolved but not
@@ -312,10 +535,11 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
  *
  * A value the environment supplies but this package cannot use is reported and skipped rather than
  * thrown: the variable may have been exported for another tool, and a proxy the harness cannot use
- * must not stop the agent from starting.
+ * must not stop the agent from starting. A system configuration that cannot be read or loaded is
+ * reported the same way.
  *
  * @param env - the launch environment, whose own layering already prefers real variables over `.env` files.
- * @param report - receives one message per rejected value, in the order the values were considered.
+ * @param report - receives one message per rejected value or unusable system configuration.
  * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
  * @returns a disposer restoring the previous dispatcher, policy, and environment.
  */
@@ -326,6 +550,22 @@ export async function installProxyFromEnvironment(
 ): Promise<() => Promise<void>> {
   const { policy, diagnostics } = resolveProxyPolicy(env)
   for (const diagnostic of diagnostics) report(diagnostic.message)
+  if (!hasProxyEnvironment(env) && !systemProxyDisabled(env)) {
+    const { readSystemProxySettings } = await import('./system.ts')
+    const result = await readSystemProxySettings()
+    if (result.kind === 'problem') report(result.message)
+    if (result.kind === 'settings') {
+      if (result.settings.kind === 'pac') {
+        try {
+          return await installPacPolicy(env, result.settings.pacUrl, report, options)
+        } catch {
+          report('could not load the system proxy auto-configuration file; connecting directly')
+          return await installGlobalProxy(DIRECT_POLICY, options)
+        }
+      }
+      return await installGlobalProxy(systemStaticPolicy(env, result.settings), options)
+    }
+  }
   return await installGlobalProxy(policy, options)
 }
 
