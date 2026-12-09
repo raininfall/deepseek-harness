@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-http-proxy",
-  "description": "Process-wide outbound HTTP proxy policy for DeepSeek Harness: resolve it from the launch environment and install it as undici's global dispatcher",
+  "description": "Process-wide outbound HTTP proxy policy for DeepSeek Harness: resolve it from the launch environment or macOS system settings and install it as undici's global dispatcher",
   "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
@@ -33,6 +33,8 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
+    "pac-resolver": "9.0.1",
+    "quickjs-wasi": "2.2.0",
     "undici": "8.12.4"
   },
   "devDependencies": {

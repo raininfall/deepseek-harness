@@ -62,9 +62,14 @@ afterEach(() => {
 /** A second proxy URL, never dialed: it only has to differ from {@link proxyUrl} in an assertion. */
 const nestedUrl = 'http://127.0.0.1:9'
 
-/** A launch environment built from the names a user would export, in the casings they wrote. */
+/**
+ * A launch environment built from the names a user would export, in the casings they wrote. System
+ * discovery is off by default so no case depends on the machine running the suite; the cases that
+ * exercise it live in `system-install.spec.ts` with the system reader mocked.
+ */
 function env(values: Record<string, string>): { get(name: string): { value: string } | undefined } {
-  return { get: name => (name in values ? { value: values[name] as string } : undefined) }
+  const all: Record<string, string> = { DSH_SYSTEM_PROXY: 'off', ...values }
+  return { get: name => (name in all ? { value: all[name] as string } : undefined) }
 }
 
 /** The environment of a user who exported one proxy for both schemes. */
@@ -163,10 +168,10 @@ describe('installProxyFromEnvironment', () => {
     const beforeEnv = process.env.HTTP_PROXY
     const { dispose } = await install(proxyAll())
     expect(getGlobalDispatcher()).not.toBe(before)
-    expect(proxyRouteFor(new URL(proxyTarget)).proxied).toBe(true)
+    expect((await proxyRouteFor(new URL(proxyTarget))).proxied).toBe(true)
     await dispose()
     expect(getGlobalDispatcher()).toBe(before)
-    expect(proxyRouteFor(new URL(proxyTarget)).proxied).toBe(false)
+    expect((await proxyRouteFor(new URL(proxyTarget))).proxied).toBe(false)
     expect(process.env.HTTP_PROXY).toBe(beforeEnv)
     await expect((await fetch(originUrl)).text()).resolves.toBe('DIRECT')
   })
@@ -179,7 +184,7 @@ describe('installProxyFromEnvironment', () => {
       expect(getGlobalDispatcher()).toBe(before)
       expect(process.env.HTTP_PROXY).toBe('http://untouched.example')
       expect(reported).toEqual([])
-      expect(proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
+      expect(await proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
     } finally {
       await dispose()
       delete process.env.HTTP_PROXY
@@ -209,7 +214,7 @@ describe('installProxyFromEnvironment', () => {
 describe('proxyRouteFor', () => {
   it('carries the dispatcher already routing, so a branch and its request agree', async () => {
     const { dispose } = await install(proxyAll())
-    const route = proxyRouteFor(new URL(proxyTarget))
+    const route = await proxyRouteFor(new URL(proxyTarget))
     expect(route).toMatchObject({ proxied: true, proxy: proxyUrl })
     if (!route.proxied) throw new Error('unreachable: asserted proxied above')
     // One transport, not a copy: a caller that branched on this route sends its request through the
@@ -227,17 +232,17 @@ describe('proxyRouteFor', () => {
   it('is direct for a bypassed URL, and direct with nothing installed', async () => {
     const { dispose } = await install(proxyAll('origin.test'))
     try {
-      expect(proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
+      expect(await proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
     } finally {
       await dispose()
     }
-    expect(proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
+    expect(await proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
   })
 
   it('is direct for a loopback URL under a policy that proxies everything', async () => {
     const { dispose } = await install(proxyAll())
     try {
-      expect(proxyRouteFor(new URL(originUrl))).toEqual({ proxied: false })
+      expect(await proxyRouteFor(new URL(originUrl))).toEqual({ proxied: false })
     } finally {
       await dispose()
     }
@@ -375,13 +380,13 @@ describe('installing over an existing installation', () => {
         // launcher's agent keeps tunnelling. A direct hop needs a host that answers, so this one
         // reaches the real origin rather than the name only the proxy can resolve.
         await expect((await fetch(originUrl)).text()).resolves.toBe('DIRECT')
-        expect(proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
+        expect(await proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
       } finally {
         await off.dispose()
       }
       // Disposing the direct policy restores the proxy the launcher installed.
       await expect((await fetch(proxyTarget)).text()).resolves.toBe('VIA-PROXY')
-      expect(proxyRouteFor(new URL(proxyTarget)).proxied).toBe(true)
+      expect((await proxyRouteFor(new URL(proxyTarget))).proxied).toBe(true)
     } finally {
       await outer.dispose()
     }
