@@ -517,6 +517,43 @@ describe('WorkspaceRegistry create and lookup', () => {
     })
   })
 
+  it('attaches a session whose cwd lives in another execution world', async () => {
+    const record: WorkspaceRecord = {
+      path: 'C:\\projects',
+      title: 'projects',
+      sessionIds: [],
+      createdAt: '2026-12-12T00:00:00.000Z',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    }
+    const pool = storedPool([['remote-workspace', record]], {
+      initialized: true,
+      workspaceIds: ['remote-workspace'],
+    })
+    const result = await harness({ pool, sessions: [header('remote-session', 'c:\\Projects\\')] })
+    const workspace = result.registry.get(brandString<WorkspaceId>('remote-workspace'))
+    expect(workspace).toBeDefined()
+    await workspace!.attachSession(brandString<SessionId>('remote-session'))
+    expect(workspace!.sessionIds).toEqual(['remote-session'])
+  })
+
+  it('refuses a session whose cwd names another directory in that execution world', async () => {
+    const record: WorkspaceRecord = {
+      path: 'C:\\projects',
+      title: 'projects',
+      sessionIds: [],
+      createdAt: '2026-12-12T00:00:00.000Z',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    }
+    const pool = storedPool([['remote-workspace', record]], {
+      initialized: true,
+      workspaceIds: ['remote-workspace'],
+    })
+    const result = await harness({ pool, sessions: [header('elsewhere-session', 'C:\\other')] })
+    const workspace = result.registry.get(brandString<WorkspaceId>('remote-workspace'))
+    await expect(workspace!.attachSession(brandString<SessionId>('elsewhere-session')))
+      .rejects.toThrow('names another directory')
+  })
+
   it('deletes only the registration and leaves its directory and session headers untouched', async () => {
     const dir = await makeDir('delete-registration')
     const result = await harness({ sessions: [header('kept-session', dir)] })

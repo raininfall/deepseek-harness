@@ -210,6 +210,12 @@ describe('Session working directories', () => {
     expect(f.ctx.workingDirectory.defaultDirectory).toBe('C:\\projects\\workspace')
   })
 
+  it('accepts a directory in another execution world without probing the host filesystem', async () => {
+    await using f = await fixture()
+    const agent = await f.harness.create(brandString<SessionId>('remote-directory'), {}, { cwd: 'C:\\projects\\workspace' })
+    await expect(f.ctx.workingDirectory.ensure(agent)).resolves.toBe('C:\\projects\\workspace')
+  })
+
   it('rejects a relative deployment default before accepting Sessions', async () => {
     await expect(fixture(() => ({ defaultDirectory: 'relative/project' }))).rejects.toThrow('defaultDirectory must be absolute')
   })

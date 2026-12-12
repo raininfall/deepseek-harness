@@ -9,6 +9,7 @@
  */
 
 import { stat } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceRecord } from './spec.ts'
@@ -69,6 +70,15 @@ export interface WorkspaceEntityHost {
    * @param path - Canonical existing directory from the immutable header cwd.
    */
   rememberSessionPath(id: SessionId, path: string): void
+}
+
+/** Whether two paths name the same directory in a non-host execution world (separator and case rules). */
+function sameExecutionWorldDirectory(left: string, right: string): boolean {
+  const normalize = (value: string): string => value.replace(/[\\/]+/gu, '/').replace(/\/+$/u, '')
+  const a = normalize(left)
+  const b = normalize(right)
+  /* v8 ignore next -- a path outside this host's dialect is a Windows path, so the POSIX arm cannot run. */
+  return /^[A-Za-z]:|^\\\\/u.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 /** Chain-slot abort sentinel thrown by the update fn when the record needs no change; only `mutate` observes it. */
@@ -134,20 +144,34 @@ export class WorkspaceEntity implements Workspace {
         )
       }
       let cwd: string
-      try {
-        cwd = await realpathNormalize(header.cwd)
-      } catch (error) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + `its cwd '${header.cwd}' does not resolve, so it cannot be validated`,
-          { cause: error },
-        )
-      }
-      if (!(await stat(cwd)).isDirectory()) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + `its cwd '${header.cwd}' is not a directory`,
-        )
+      // A cwd outside this host's path dialect belongs to another execution world. The host cannot
+      // realpath it, so the stored spellings are compared with that world's separator and case rules.
+      if (!isAbsolute(header.cwd)) {
+        cwd = header.cwd
+        if (!sameExecutionWorldDirectory(header.cwd, this.record.path)) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd '${header.cwd}' names another directory`,
+          )
+        }
+        // The matched spelling is the workspace's, so the shared equality check below admits it.
+        cwd = this.record.path
+      } else {
+        try {
+          cwd = await realpathNormalize(header.cwd)
+        } catch (error) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd '${header.cwd}' does not resolve, so it cannot be validated`,
+            { cause: error },
+          )
+        }
+        if (!(await stat(cwd)).isDirectory()) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd '${header.cwd}' is not a directory`,
+          )
+        }
       }
       if (cwd !== this.record.path) {
         throw new Error(

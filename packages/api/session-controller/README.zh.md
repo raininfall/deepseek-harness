@@ -110,7 +110,7 @@ GUI 模型选择要求确切提供方／模型对出现在可用目录中；不�
 | `listWorkSliceMs` | `16` | 列表工作时间片，单位为毫秒，取正整数；在完整条目之间检查 |
 | `presetByWorkspace` | `{}` | 创建请求未指定 preset 时 Session 起始使用的 Agent preset，按工作空间目录索引；目录等于某 key 或位于其下即匹配，最长 key 优先 |
 
-创建请求显式指定的 preset 总是优先于 `presetByWorkspace`，未映射的目录沿用 Agent preset 注册表配置的默认值。部署因此可以让指定目录下的 Session 在另一个执行世界中启动，例如 [Windows 执行端点](../../../docs/subsystems/windows-endpoint.zh.md) 组合，而无需 Client 自行选择 preset。
+创建请求显式指定的 preset 总是优先于 `presetByWorkspace`，未映射的目录沿用 Agent preset 注册表配置的默认值。部署因此可以让指定目录下的 Session 在另一个执行世界中启动，例如 [Windows 执行端点](../../../docs/subsystems/windows-endpoint.zh.md) 组合，而无需 Client 自行选择 preset。不属于宿主路径方言的会话目录按原样记录：宿主既不创建也不规范化它，路径归其执行世界的 provider 所有。
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-api-session-controller)是所有受支持字段及其 JSDoc 的完整来源。
 

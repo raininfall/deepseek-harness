@@ -1,6 +1,6 @@
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -231,6 +231,15 @@ describe('ApiSession creation', () => {
     await expect(child.agents.resolveObservedAgent(observationOf(childMeta))).resolves.toMatchObject({
       error: { code: 'session/agent-busy' },
     })
+  })
+
+  it('leaves a directory in another execution world to its provider', async () => {
+    const { agents } = await harness()
+    // With no Agent factory the create fails there; reaching that failure proves the host neither
+    // created nor canonicalized the path first.
+    await expect(agents.createSession({ cwd: 'C:\\projects\\workspace', reusable: () => true }))
+      .rejects.toThrow('no agent factory registered')
+    expect(existsSync('C:\\projects\\workspace')).toBe(false)
   })
 
   it('surfaces directory creation failure', async () => {

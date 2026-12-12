@@ -3,6 +3,7 @@
 import type {} from '@deepseek-ai/dsh-fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
@@ -436,10 +437,14 @@ export class ApiSessionAgentController {
   }
 
   private async createAgent(sessionId: SessionId, cwd: string, composition: ApiSessionComposition): Promise<Agent> {
-    try {
-      await mkdir(cwd, { recursive: true })
-    } catch (error: unknown) {
-      throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
+    // A directory outside this host's path dialect belongs to another execution world; its provider
+    // creates and canonicalizes it, so the host neither probes nor records a spelling of its own.
+    if (isAbsolute(cwd)) {
+      try {
+        await mkdir(cwd, { recursive: true })
+      } catch (error: unknown) {
+        throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
+      }
     }
     return (await this.ctx.agents.create({
       sessionId,
@@ -454,6 +459,9 @@ export class ApiSessionAgentController {
 
   /** The canonical spelling of a project directory, which new headers record; see SessionHeader.cwd. */
   private async canonical(cwd: string): Promise<string> {
+    // The host filesystem cannot canonicalize a path in another execution world; that world's
+    // provider owns the spelling it publishes.
+    if (!isAbsolute(cwd)) return cwd
     const fs = this.ctx.get('fs')
     return fs === undefined ? cwd : fs.processPath(await fs.resolve(cwd))
   }

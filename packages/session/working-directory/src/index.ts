@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-working-directory
  */
 
+import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import z from '@deepseek-ai/schemastery'
@@ -209,6 +210,9 @@ export class WorkingDirectoryService extends Service {
   ensure(agent: Agent, signal?: AbortSignal): Promise<string> {
     return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', { agent, path: null, signal: control }, async () => {
       const current = this.get(agent.session)
+      // A directory outside this host's path dialect belongs to the Agent's own execution world; that
+      // world's provider owns validation, so probing it through the host provider would reject it.
+      if (!isAbsolute(current)) return current
       const target = await this.ctx.fs.resolve(current, { signal: control })
       const info = await this.ctx.fs.stat(target, control)
       control.throwIfAborted()
