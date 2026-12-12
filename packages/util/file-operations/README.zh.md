@@ -81,7 +81,7 @@ await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 
 ### 每台机器一个函数
 
-`fileOperation` 依据 `request.op` 分支：解析、元数据、列出目录、文本与字节读取、流式读取的单个解码步骤、写入、字面量编辑、补丁的 `load` 与 `store` 两步、删除与移动。它只通过 `env` 参数访问所在机器，且不保存模块状态，因此每次调用只取决于它的参数。失败以带 `FS_*` `code` 的普通错误离开函数；`fileOperationError` 在调用方一侧把它们转为 `FsError`。执行环境在另一个进程中求值该函数的源码文本，那里的 `fs` 抛出的错误来自另一个 realm，`instanceof Error` 判断为假，因此函数以字段方式读取错误的 `code`、`message` 与 `name`。
+`fileOperation` 依据 `request.op` 分支：解析、元数据、列出目录、文本与字节读取、流式读取的单个解码步骤、写入、字面量编辑、补丁的 `load` 与 `store` 两步、删除与移动。它只通过 `env` 参数访问所在机器，且不保存模块状态，因此每次调用只取决于它的参数。失败以带 `FS_*` `code` 的普通错误离开函数；`fileOperationError` 在调用方一侧把它们转为 `FsError`。执行环境在另一个进程中求值该函数的源码文本，那里的 `fs` 抛出的错误来自另一个 realm，`instanceof Error` 判断为假，因此函数以字段方式读取错误的 `code`、`message` 与 `name`。列目录会跳过路径无法解析的子项——符号链接环、自指向 junction、访问被拒绝的 reparse point：这类子项既不能进入也不能作为目标，因此该层其余条目仍可列出；可解析子项的元数据失败仍然使列目录失败。
 
 ### runner 上的方法
 

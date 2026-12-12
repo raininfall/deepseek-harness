@@ -623,8 +623,16 @@ export async function fileOperation(
       let units = 0
       for (const name of names.sort((left, right) => left.localeCompare(right))) {
         checkAborted('list')
-        // A child that cannot be resolved or inspected fails the listing with its own resolution or metadata failure.
-        const { real } = await resolveTarget(path, name)
+        let real: string
+        try {
+          ({ real } = await resolveTarget(path, name))
+        } catch {
+          // A child whose path cannot be resolved — a symbolic-link loop, a self-referential
+          // junction, an access-denied reparse point — cannot be entered or targeted either.
+          // Skipping it keeps the rest of the level listable; an unreadable child is not a
+          // reason to fail the level. Metadata failures below still fail the listing.
+          continue
+        }
         const child = await probe(real)
         const entry = { name, display: displayPath(display, name), real, info: child === null ? null : describe(child) }
         // The result carries each entry's name, display path and real path, plus its keys, type and version.

@@ -4,7 +4,7 @@
  * the module, machine answers a test host may not produce, such as a permission denial, a symbolic link or a FIFO,
  * and the result bound and write sandbox that an execution environment's run supplies.
  */
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
@@ -129,6 +129,14 @@ describe('fileOperation', () => {
 })
 
 describe('fileOperation with a result limit', () => {
+  it.skipIf(process.platform === 'win32')('lists a level while skipping a child its filesystem cannot resolve', async (context) => {
+    const dir = await testDirectory(context)
+    await writeFile(path.join(dir, 'kept.txt'), 'a')
+    await symlink(path.join(dir, 'loop'), path.join(dir, 'loop'))
+    const entries = await fileOperation({ op: 'list', path: dir, display: dir }, machine(dir))
+    expect(entries.map(entry => entry.name)).toEqual(['kept.txt'])
+  })
+
   it('refuses a listing and text larger than the limit carries', async (context) => {
     const dir = await testDirectory(context)
     const file = path.join(dir, 'a.txt')
