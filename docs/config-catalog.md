@@ -2448,10 +2448,16 @@ export interface Config {
    */
   kind?: DirectoryPickerBackendKind
   /**
-   * Cordis entry name mounted for the browse interaction. Absent mounts the built-in browse
-   * backend; a deployment that serves remote roots names the package that routes them.
+   * Entry mounted for the browse interaction. Absent mounts the built-in browse backend; a
+   * deployment that serves remote roots names the package that routes them, with that package's
+   * own configuration.
    */
-  browseBackend?: string
+  browseBackend?: {
+    /** Cordis entry name mounted for the browse interaction. */
+    name: string
+    /** Configuration handed to the mounted entry; the backend validates its own fields. */
+    config?: unknown
+  }
 }
 
 /** Concrete interaction backend the resolver chooses between. */

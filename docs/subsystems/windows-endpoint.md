@@ -79,11 +79,10 @@ The preset's other rows — persona, context, goals, delegation, and the remaini
   name: '@deepseek-ai/dsh-host-directory-picker-auto'
   config:
     kind: browse
-    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
-- id: directory-picker-endpoint
-  name: '@deepseek-ai/dsh-directory-picker-endpoint'
-  config:
-    remoteRoots: ['C:\\projects']
+    browseBackend:
+      name: '@deepseek-ai/dsh-directory-picker-endpoint'
+      config:
+        remoteRoots: ['C:\\projects']
 ```
 
 `kind: browse` pins the in-page browser on hosts that would otherwise resolve the native chooser, and the provider needs a host-level endpoint connection with the same peer as the preset's. Remote child creation is refused because the filesystem family has no create-directory operation; the browser reports the typed failure.

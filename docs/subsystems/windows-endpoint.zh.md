@@ -79,11 +79,10 @@ preset 的其他行——persona、上下文、目标、委派，以及不打开
   name: '@deepseek-ai/dsh-host-directory-picker-auto'
   config:
     kind: browse
-    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
-- id: directory-picker-endpoint
-  name: '@deepseek-ai/dsh-directory-picker-endpoint'
-  config:
-    remoteRoots: ['C:\\projects']
+    browseBackend:
+      name: '@deepseek-ai/dsh-directory-picker-endpoint'
+      config:
+        remoteRoots: ['C:\\projects']
 ```
 
 `kind: browse` 会在本应解析为原生选择器的宿主上固定应用内浏览器；该 provider 还需要一个宿主级端点连接，与 preset 的连接指向同一对端。远端新建子目录会被拒绝，因为文件系统族没有建目录操作；浏览器会报告该类型化失败。

@@ -44,12 +44,11 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-host-directory-picker-auto'
   config:
     kind: browse
-    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
-- id: directory-picker-endpoint
-  name: '@deepseek-ai/dsh-directory-picker-endpoint'
-  config:
-    remoteRoots:
-      - 'C:\\projects'
+    browseBackend:
+      name: '@deepseek-ai/dsh-directory-picker-endpoint'
+      config:
+        remoteRoots:
+          - 'C:\\projects'
 ```
 
 | 字段 | 默认值 | 含义 |

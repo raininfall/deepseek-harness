@@ -33,12 +33,12 @@ kind: "package-reference"
 
 ### 选择交互方式与 browse 后端
 
-本行未配置 `kind` 时由 Host 事实选择交互方式。部署在其事实会得出另一选择时固定 `kind`，并用 `browseBackend` 挂载自己的 browse provider——例如同时服务远端根与本地目录的 provider。两个字段的默认值分别是 Host 事实决策与内置 browse 后端。
+本行未配置 `kind` 时由 Host 事实选择交互方式。部署在其事实会得出另一选择时固定 `kind`，并用 `browseBackend` 挂载自己的 browse provider——例如同时服务远端根与本地目录的 provider——同时把该入口自己的配置交给它。两个字段的默认值分别是 Host 事实决策与内置 browse 后端。
 
 | 字段 | 默认值 | 含义 |
 |---|---:|---|
 | `kind` | Host 事实 | 要提供的交互：`native` 或 `browse`；省略时由 Host 解析 |
-| `browseBackend` | 内置 browse 后端 | browse 交互挂载的 Cordis 入口名 |
+| `browseBackend` | 内置 browse 后端 | browse 交互挂载的入口：`name`，以及交给该入口的 `config` |
 
 直接组合具体后端行仍受支持，面向只使用 `ctx.directoryPicker` 的 Host-only 消费者；它不带来浏览器面，因为拾取 surface 只由静态 web-app 名册注册。同时组合自适应行与后端行会立刻报错（`directoryPicker` 服务重复）。
 

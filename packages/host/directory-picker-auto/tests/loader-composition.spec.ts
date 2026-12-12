@@ -278,7 +278,7 @@ describe('real Loader composition', () => {
   it('mounts the configured browse backend when the deployment names one', { timeout: 60_000 }, async () => {
     stubAttendedHost()
     const { ctx } = await loadComposition('127.0.0.1', {
-      autoConfig: 'kind: browse\nbrowseBackend: "@deepseek-ai/dsh-host-directory-picker-browse"',
+      autoConfig: 'kind: browse\nbrowseBackend:\n  name: "@deepseek-ai/dsh-host-directory-picker-browse"\n  config:\n    maxEntries: 10',
     })
     expect(ctx.get('directoryPicker')?.capability().kind).toBe('browse')
     expect(entryNames(ctx)).toContain(BROWSE)

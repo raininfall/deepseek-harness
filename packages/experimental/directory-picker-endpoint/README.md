@@ -44,12 +44,11 @@ Choose it when sessions run in a Windows workspace and the operator adds workspa
   name: '@deepseek-ai/dsh-host-directory-picker-auto'
   config:
     kind: browse
-    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
-- id: directory-picker-endpoint
-  name: '@deepseek-ai/dsh-directory-picker-endpoint'
-  config:
-    remoteRoots:
-      - 'C:\\projects'
+    browseBackend:
+      name: '@deepseek-ai/dsh-directory-picker-endpoint'
+      config:
+        remoteRoots:
+          - 'C:\\projects'
 ```
 
 | Field | Default | Meaning |

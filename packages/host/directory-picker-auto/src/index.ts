@@ -50,16 +50,25 @@ export interface Config {
    */
   kind?: DirectoryPickerBackendKind
   /**
-   * Cordis entry name mounted for the browse interaction. Absent mounts the built-in browse
-   * backend; a deployment that serves remote roots names the package that routes them.
+   * Entry mounted for the browse interaction. Absent mounts the built-in browse backend; a
+   * deployment that serves remote roots names the package that routes them, with that package's
+   * own configuration.
    */
-  browseBackend?: string
+  browseBackend?: {
+    /** Cordis entry name mounted for the browse interaction. */
+    name: string
+    /** Configuration handed to the mounted entry; the backend validates its own fields. */
+    config?: unknown
+  }
 }
 
 /** Validated plugin configuration; both fields default to host-fact resolution. */
 export const Config: z<Config> = z.object({
   kind: z.union([z.const('native'), z.const('browse')]).description('Interaction to serve instead of resolving one from the host facts.'),
-  browseBackend: z.string().description('Cordis entry name mounted for the browse interaction; absent mounts the built-in browse backend.'),
+  browseBackend: z.object({
+    name: z.string().description('Cordis entry name mounted for the browse interaction.'),
+    config: z.any().description('Configuration handed to the mounted entry.'),
+  }).description('Entry mounted for the browse interaction; absent mounts the built-in browse backend.'),
 })
 
 export const BACKEND_PACKAGES: Record<DirectoryPickerBackendKind, string> = {
@@ -99,9 +108,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     // Root-tree create: the Loader root is in-memory (commit() is a no-op), so
     // the mounted backend row can never be persisted back into a config file.
     const name = backend === 'browse'
-      ? config.browseBackend ?? BACKEND_PACKAGES.browse
+      ? config.browseBackend?.name ?? BACKEND_PACKAGES.browse
       : BACKEND_PACKAGES.native
-    const id = await ctx.loader.create({ name })
+    const entryConfig = backend === 'browse' ? config.browseBackend?.config : undefined
+    const id = await ctx.loader.create(entryConfig === undefined ? { name } : { name, config: entryConfig })
     try {
       const entry = ctx.loader.resolve(id)
       if (entry.fiber === undefined) throw new Error(`directory-picker-auto: failed to load ${name}`)

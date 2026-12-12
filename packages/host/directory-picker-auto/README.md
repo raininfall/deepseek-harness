@@ -33,12 +33,12 @@ Compose this one row when the same web-app composition must serve hosts that dif
 
 ### Choosing the interaction and the browse backend
 
-Host facts select the interaction when the row configures no `kind`. A deployment pins `kind` when its facts would resolve differently, and names `browseBackend` to mount its own browse provider — for example one that serves remote roots alongside local directories. Both fields default to the host-fact decision and the built-in browse backend.
+Host facts select the interaction when the row configures no `kind`. A deployment pins `kind` when its facts would resolve differently, and names `browseBackend` to mount its own browse provider — for example one that serves remote roots alongside local directories — handing that entry its own config. Both fields default to the host-fact decision and the built-in browse backend.
 
 | Field | Default | Meaning |
 |---|---:|---|
 | `kind` | host facts | Interaction to serve: `native` or `browse`; omitted resolves from the host |
-| `browseBackend` | built-in browse backend | Cordis entry name mounted for the browse interaction |
+| `browseBackend` | built-in browse backend | Entry mounted for the browse interaction: `name`, plus the `config` handed to that entry |
 
 Composing a concrete backend row directly is still supported for Host-only consumers of `ctx.directoryPicker`; it brings no browser face, because the picking surfaces are registered only by the static web-app roster. Composing the adaptive row together with a backend row fails loud (duplicate `directoryPicker` service).
 
