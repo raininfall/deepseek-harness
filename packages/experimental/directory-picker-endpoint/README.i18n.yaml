@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/directory-picker-endpoint/README.md
+/:
+  en: 3830ae78d8d92db8
+  zh: 41030117318e8cd7
+/deepseek-ai-dsh-directory-picker-endpoint:
+  en: 1edc642a9ec414d0
+  zh: 9b346cb471f010ed
+/deepseek-ai-dsh-directory-picker-endpoint/summary:
+  en: ef381b31e21acb92
+  zh: 3051d4c26e889468
+/deepseek-ai-dsh-directory-picker-endpoint/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 220ada94d2b54858
+/deepseek-ai-dsh-directory-picker-endpoint/use-this-package:
+  en: 0add098e3aef8faa
+  zh: 8d82aeca19dd9094
+/deepseek-ai-dsh-directory-picker-endpoint/use-this-package/when-to-choose-it:
+  en: 38e85e44c49abf5c
+  zh: 9a38d91b6e5e1c9b
+/deepseek-ai-dsh-directory-picker-endpoint/use-this-package/minimal-configuration:
+  en: 842dd85553c3c320
+  zh: 62dfd4df97d2ca2e
+/deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 7ae097f3abcc5d9c
+/deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation/design-concept:
+  en: ebf9395802df2ba4
+  zh: 7d7d514c7b001e78
+/deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation/main-flow:
+  en: 402474d5e38c37b2
+  zh: 02600025994d33f2
+/deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation/invariants-and-ownership:
+  en: 828faeb38a90ee9f
+  zh: 61387a9a16b2075f
+/deepseek-ai-dsh-directory-picker-endpoint/further-exploration:
+  en: c6e7dff43e7b9b6e
+  zh: 118a127c32b96618
+/deepseek-ai-dsh-directory-picker-endpoint/model-experience:
+  en: bbcf9dd6e40e45ae
+  zh: 5224ea4d10b7ac3c
+/deepseek-ai-dsh-directory-picker-endpoint/model-experience/kv-cache-effect:
+  en: 93f2764beb0e231f
+  zh: 5e6e7caa4723ad4b
+/deepseek-ai-dsh-directory-picker-endpoint/known-limitations-and-deferred-work:
+  en: 679ed3407e4bc39a
+  zh: 14c5b2cf8a8defec
+/deepseek-ai-dsh-directory-picker-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: 3dd6e51c462eed85
+  zh: fdbc9216054024dc

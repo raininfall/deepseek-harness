@@ -1122,7 +1122,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'host-directory-picker',
     title: 'Workspace-directory picking seam',
     mode: 'seam',
-    implementations: ['host-directory-picker-native', 'host-directory-picker-browse'],
+    implementations: ['host-directory-picker-native', 'host-directory-picker-browse', 'directory-picker-endpoint'],
     consumers: ['api-workspace-controller'],
     note: 'Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement).',
   },

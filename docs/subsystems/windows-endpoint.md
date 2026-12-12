@@ -70,6 +70,24 @@ A deployment that also runs local sessions mounts the endpoint providers inside 
 
 The preset's other rows — persona, context, goals, delegation, and the remaining tools that open no file or process — stay outside the group. Keep the agent-instruction and project-skill rows out of a remote preset: both join host paths onto the Session directory. A session already running in another preset is unaffected, and `presetByWorkspace` never overrides a preset the create request names.
 
+## Browsing remote directories
+
+`@deepseek-ai/dsh-directory-picker-endpoint` makes the in-app directory browser reach the same Windows roots. It answers the `browse` capability for both worlds: a path under a configured remote root is resolved and listed through the shared connection's filesystem family, and every other path is listed on the host by the built-in browse primitives. One provider serves the seam because a context mounts one `ctx.directoryPicker`.
+
+```yaml
+- id: directory-picker
+  name: '@deepseek-ai/dsh-host-directory-picker-auto'
+  config:
+    kind: browse
+    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
+- id: directory-picker-endpoint
+  name: '@deepseek-ai/dsh-directory-picker-endpoint'
+  config:
+    remoteRoots: ['C:\\projects']
+```
+
+`kind: browse` pins the in-page browser on hosts that would otherwise resolve the native chooser, and the provider needs a host-level endpoint connection with the same peer as the preset's. Remote child creation is refused because the filesystem family has no create-directory operation; the browser reports the typed failure.
+
 ## Filesystem identity and allowed roots
 
 A filesystem target key is the canonical remote Windows path. The provider resolves it on the machine that owns the file, compares roots case-insensitively and on path boundaries, and returns `FS_SANDBOX_DENIED` for a target outside every configured allowed root. Roots are canonicalized remotely on first use, so a root configured as a junction authorizes its real directory. Every target-taking operation re-checks the boundary; the helper is not trusted to enforce it.

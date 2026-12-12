@@ -59,6 +59,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/fs-endpoint': '@deepseek-ai/dsh-fs-endpoint',
   'packages/experimental/endpoint-helper': '@deepseek-ai/dsh-endpoint-helper',
   'packages/experimental/subprocess-endpoint': '@deepseek-ai/dsh-subprocess-endpoint',
+  'packages/experimental/directory-picker-endpoint': '@deepseek-ai/dsh-directory-picker-endpoint',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */

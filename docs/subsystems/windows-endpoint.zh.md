@@ -70,6 +70,24 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 preset 的其他行——persona、上下文、目标、委派，以及不打开文件或进程的其余工具——留在组外。远端 preset 里不要放 agent 指令与项目 skill 这两行：它们都会把宿主路径拼到 Session 目录上。已在其他 preset 中运行的会话不受影响，`presetByWorkspace` 也绝不会覆盖创建请求显式指定的 preset。
 
+## 浏览远端目录
+
+`@deepseek-ai/dsh-directory-picker-endpoint` 让应用内目录浏览器到达同一批 Windows 根。它为两个世界回答 `browse` capability：位于已配置远端根下的路径通过共享连接的文件系统族解析并列目录，其余路径由内置 browse 原语在宿主上列目录。一个 provider 即可服务该 seam，因为每个上下文只挂一个 `ctx.directoryPicker`。
+
+```yaml
+- id: directory-picker
+  name: '@deepseek-ai/dsh-host-directory-picker-auto'
+  config:
+    kind: browse
+    browseBackend: '@deepseek-ai/dsh-directory-picker-endpoint'
+- id: directory-picker-endpoint
+  name: '@deepseek-ai/dsh-directory-picker-endpoint'
+  config:
+    remoteRoots: ['C:\\projects']
+```
+
+`kind: browse` 会在本应解析为原生选择器的宿主上固定应用内浏览器；该 provider 还需要一个宿主级端点连接，与 preset 的连接指向同一对端。远端新建子目录会被拒绝，因为文件系统族没有建目录操作；浏览器会报告该类型化失败。
+
 ## 文件系统身份与 allowed roots
 
 文件系统 target key 是远端规范 Windows 路径。Provider 在拥有文件的机器上解析它，以不区分大小写、按路径边界的方式比较 root，并对位于所有已配置 allowed root 之外的 target 返回 `FS_SANDBOX_DENIED`。Root 在首次使用时于远端规范化，因此以 junction 形式配置的 root 会授权其真实目录。每个接收 target 的操作都会再次检查边界；不信任 helper 执行该边界。

@@ -22,7 +22,9 @@ import {
   createLocalDirectory, listLocalDirectory,
 } from './browse.ts'
 
-export { boundedInsert, fullyQualified, raceAbort } from './browse.ts'
+export {
+  boundedInsert, createLocalDirectory, fullyQualified, listLocalDirectory, raceAbort,
+} from './browse.ts'
 export type { ListingCandidate } from './browse.ts'
 
 /** Validated plugin configuration. */

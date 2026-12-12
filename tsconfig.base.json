@@ -538,6 +538,7 @@
       // The endpoint helper attaches the filesystem family through this helper-side subpath, which
       // the generated aliases cannot reach because it is not a bare package name.
       "@deepseek-ai/dsh-fs-endpoint/helper": ["./packages/experimental/fs-endpoint/src/helper.ts"],
+      "@deepseek-ai/dsh-fs-endpoint/wire": ["./packages/experimental/fs-endpoint/src/wire.ts"],
       // The same helper-side subpath for the subprocess facts family.
       "@deepseek-ai/dsh-subprocess-endpoint/helper": ["./packages/experimental/subprocess-endpoint/src/helper.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
@@ -583,6 +584,7 @@
       "@deepseek-ai/dsh-deliverable-file-references": ["./packages/deliverables/deliverable-file-references/src"],
       "@deepseek-ai/dsh-deque": ["./packages/util/deque/src"],
       "@deepseek-ai/dsh-dingtalk": ["./packages/connector/dingtalk/src"],
+      "@deepseek-ai/dsh-directory-picker-endpoint": ["./packages/experimental/directory-picker-endpoint/src"],
       "@deepseek-ai/dsh-endpoint": ["./packages/experimental/endpoint/src"],
       "@deepseek-ai/dsh-endpoint-helper": ["./packages/experimental/endpoint-helper/src"],
       "@deepseek-ai/dsh-environment": ["./packages/experimental/environment/src"],

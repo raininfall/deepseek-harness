@@ -135,6 +135,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/experimental/pwsh-endpoint': { kind: 'indirect', reason: 'The executor backend delegates model rendering to dsh-tool-pwsh.' },
   'packages/experimental/fs-endpoint': { kind: 'indirect', reason: 'The remote filesystem delegates model rendering to the existing filesystem consumers.' },
   'packages/experimental/subprocess-endpoint': { kind: 'indirect', reason: 'The remote process provider delegates model rendering to the consumers that spawn through ctx.subprocess.' },
+  'packages/experimental/directory-picker-endpoint': { kind: 'none', reason: 'The browse backend answers the operator directory-picker seam over the endpoint; it registers no prompt, schema, or tool.' },
   'packages/ptc-runtime/ptc-runtime': { kind: 'indirect', reason: 'The service interface delegates model rendering to PTC mode in dsh-tools.' },
   'packages/core/agent-tool-presentation': { kind: 'indirect', reason: 'The row only selects between the two projections dsh-tools owns; it registers no prompt, schema, or result of its own.' },
   'packages/ptc-runtime/ptc-runtime-node': { kind: 'indirect', reason: 'The Node process backend delegates model rendering to PTC mode in dsh-tools.' },

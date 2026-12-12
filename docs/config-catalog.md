@@ -1280,6 +1280,25 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-directory-picker-endpoint -->
+<a id="deepseek-aidsh-directory-picker-endpoint"></a>
+
+## `@deepseek-ai/dsh-directory-picker-endpoint`
+
+- `inject`: `endpoint`
+- `source`: [`packages/experimental/directory-picker-endpoint/src/index.ts:39`](../packages/experimental/directory-picker-endpoint/src/index.ts)
+
+```ts config-catalog
+/** Validated plugin configuration. */
+export interface Config {
+  /** Fully qualified Windows directories served over the endpoint; every listed remote path must stay under one. */
+  readonly remoteRoots: string[]
+  /** Complete-result bound of one listing level, applied to remote and local listings alike. */
+  readonly maxEntries: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-directory-picker-endpoint -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-endpoint -->
 <a id="deepseek-aidsh-endpoint"></a>
 
@@ -2451,7 +2470,7 @@ export type DirectoryPickerKind = 'native' | 'browse'
 
 ## `@deepseek-ai/dsh-host-directory-picker-browse`
 
-- `source`: [`packages/host/directory-picker-browse/src/index.ts:29`](../packages/host/directory-picker-browse/src/index.ts)
+- `source`: [`packages/host/directory-picker-browse/src/index.ts:31`](../packages/host/directory-picker-browse/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration. */

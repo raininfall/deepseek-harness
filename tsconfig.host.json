@@ -706,6 +706,7 @@
     { "path": "./packages/experimental/hooks-codex" },
     { "path": "./packages/experimental/endpoint-helper" },
     { "path": "./packages/experimental/fs-endpoint" },
+    { "path": "./packages/experimental/directory-picker-endpoint" },
     { "path": "./packages/experimental/pwsh-endpoint" },
     { "path": "./packages/experimental/subprocess-endpoint" },
     { "path": "./packages/experimental/windows-endpoint" },
