@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Execução remota do PowerShell",
+    "description": "Executa comandos em uma máquina Windows por meio do endpoint de execução."
+  }
+}

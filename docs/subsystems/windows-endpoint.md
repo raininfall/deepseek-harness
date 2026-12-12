@@ -1,0 +1,134 @@
+# Windows execution endpoint
+
+English | [中文](windows-endpoint.zh.md)
+
+The Windows endpoint lets a Harness host keep the model, the Session log, and the model-facing tools while another Windows machine owns the files and processes. A long-lived Node helper listens for one pre-shared-key TLS connection and answers execution primitives; [`dsh-endpoint`](../../packages/experimental/endpoint/README.md) owns that connection, and the three providers mount it behind the existing filesystem, subprocess, and shell seams. No Windows-specific model tool exists.
+
+## Transport and trust
+
+One TLS 1.2 connection carries `[type][bodyLength][body]` frames. `PSK-AES256-GCM-SHA384` is the only admitted cipher, so a peer without the 256-bit pre-shared key fails the handshake and no unauthenticated fallback exists. The secret is symmetric and static: it authenticates both directions, has no forward secrecy, and supports one authorized host with manual rotation. A second host, per-host audit, or rotation requirement moves the endpoint to mTLS.
+
+The helper runs as the connecting Windows user. No sandbox primitive exists on the wire; real confinement is the Windows ACL restricted-token sandbox applied on the remote machine. Provider-side allowed roots fence model-supplied filesystem paths, but a command the shell executor runs can still reach whatever that user can reach.
+
+## Frames and primitives
+
+Request, response, and exit bodies are JSON; stream bodies are a six-byte output header plus up to 1 MiB of payload. Control bodies are capped at 16 MiB so one filesystem request or answer fits a frame; providers bound each file payload below that cap, and an oversized one is a typed filesystem failure rather than a broken connection.
+
+The process primitives are `spawn`, `read-stream`, and `kill`. `spawn` takes a finished command line whose quoting the host owns; the helper splits it with the `CommandLineToArgvW` rules and starts the executable in a kill-on-close Job Object. Its environment entries overlay the helper's own, and an entry with a `null` value removes the inherited name so a caller can drop one. Output is pulled, never pushed: each stream has its own bounded reader, so a process writing stderr cannot block a host waiting on stdout, and a host that stops pulling blocks the process instead of growing helper memory. A settled process arrives as an exit frame, never as a response error. Standard input is written once at spawn and closed; there is no runtime write primitive and no terminal primitive.
+
+Extensions carry other request families beside the process primitives. [`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.md) owns the `fs.*` family: resolve, metadata, listing, text and byte reads, text streams, writes, edits, patches, removals, and moves. [`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.md) owns the `subprocess.*` family: executable lookup in the helper's `PATH`, and the platform and default shell of that execution world.
+
+## Shared connection and providers
+
+`ctx.endpoint` opens the channel on first use, shares one in-flight attempt and the open channel between providers, and replaces a channel that ended for later work. Each provider settles its own work when the channel ends; nothing it carried is replayed. The service closes the channel on disposal, and the remote kill-on-close Jobs terminate every process tree the channel carried.
+
+`dsh-pwsh-endpoint` provides `ctx.shell` with `pwsh -NoLogo -NoProfile -NonInteractive -Command`; `dsh-fs-endpoint` provides `ctx.fs` with the local provider's publication and guard rules running on the remote machine; `dsh-subprocess-endpoint` provides `ctx.subprocess` for batch processes on that machine. A composition mounts one provider per seam, so neither the model tools nor their schemas differ from a local run.
+
+`glob` and `grep` run the packaged ripgrep binary, whose path belongs to the harness host, so a remote-process composition names that machine's executable through `dsh-tool-fs-search`'s `ripgrepPath`. The subprocess provider rejects a `'pipe'` standard input and a separate control channel, which leaves an LSP server and a persistent shell on the host until the endpoint gains a runtime input and terminal primitive.
+
+## Filesystem identity and allowed roots
+
+A filesystem target key is the canonical remote Windows path. The provider resolves it on the machine that owns the file, compares roots case-insensitively and on path boundaries, and returns `FS_SANDBOX_DENIED` for a target outside every configured allowed root. Roots are canonicalized remotely on first use, so a root configured as a junction authorizes its real directory. Every target-taking operation re-checks the boundary; the helper is not trusted to enforce it.
+
+## Process lifetime and cancellation
+
+The host arms deadlines and observes caller aborts. A deadline that fires during preparation or the spawn round trip returns a settled `timedOut` handle; one that fires while the process runs sends `kill` and classifies the settled process. A caller abort before publication rejects the call; one after publication sends `kill` and classifies the process `aborted`. First-cause classification stays host-owned.
+
+Losing the connection settles every process it carried `killed` with a stage-neutral note on standard error. The helper's kill-on-close Job terminates the tree, so no kill request has to arrive first. A later command opens a new channel and starts a new process; the endpoint never reconnects to replay a possibly executed action.
+
+## Composition scope
+
+The filesystem, shell, and subprocess seams are transport-agnostic, so remote filesystem work, PowerShell commands, and the model tools share one execution world. Consumers that assume host filesystem access — for example a Web workspace view — need separate integration; swapping providers alone does not make them remote-aware. The session workspace must be a Windows path for a composed `tool-pwsh` to accept commands.
+
+The shipped presets mount `tool-pwsh` only when the harness process runs on Windows, because a PowerShell tool beside a POSIX shell would duplicate the shell surface. A deployment whose host is not Windows therefore enables that tool row in its own composition; otherwise the endpoint serves `ctx.shell` with no tool able to call it.
+
+The Session's working directory is the remote workspace path, so a host accepts an absolute path in either spelling there: the session header, the working-directory service, the persistence readers, and the sandbox policy all accept a POSIX path, a Windows drive path, or a UNC share. Consumers that join host paths onto the Session directory are not remote-aware yet — the agent-instruction loader walks up to a `.git` marker, and project-skill discovery does the same — so a deployment keeps those rows unmounted. `permission-presets` refuses a shell provider without a `sandboxMode`, which the endpoint's unconfined executor has, so a deployment using it omits that row.
+
+<a id="deployment"></a>
+## Deployment
+
+A deployment has two sides: the Windows machine runs `dsh-endpoint-helper`, and the harness host mounts `dsh-endpoint` with the providers that use the shared channel.
+
+### On the Windows machine
+
+The helper publishes as two files, `package.json` and `lib/bin.js`, plus a Koffi installation assembled on that machine. The running helper attaches the filesystem and subprocess request families to every channel. Copy the two files into a directory such as `C:\dsh-endpoint`, keeping `bin.js` under `lib\`, and install Koffi from npm in that directory before the published manifest lands there: Koffi's native binary comes from the platform-specific optional package that npm selects at install time, and the manifest names workspace dependencies that npm cannot resolve.
+
+```text
+mkdir C:\dsh-endpoint
+cd C:\dsh-endpoint
+npm install --no-save koffi@3.1.1
+copy <host-path>\package.json .
+copy <host-path>\lib\bin.js lib\
+dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
+```
+
+`dsh-endpoint-helper` is the package bin; where the shim is not on `PATH`, `node lib\bin.js` takes the same options. Once the release is published, `npm install @deepseek-ai/dsh-endpoint-helper` in that directory installs the same layout and the shim. The first run creates the secret file with a parent directory mode of 0700 and a file mode of 0600, prints it once as `generated secret: <secret>`, and restricts it with `icacls /inheritance:r /grant:r "<account>:F"` to the deploying account. Later runs read the file, print only `secret file: <path>`, and never rewrite or rotate it.
+
+### On the harness host
+
+Put the printed secret into the `@deepseek-ai/dsh-endpoint` configuration and mount the providers the deployment uses:
+
+```yaml
+- id: endpoint
+  name: '@deepseek-ai/dsh-endpoint'
+  config:
+    host: 127.0.0.1
+    port: 3082
+    secret: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+- id: files
+  name: '@deepseek-ai/dsh-fs-endpoint'
+  config:
+    allowedRoots:
+      - C:\projects\workspace
+- id: processes
+  name: '@deepseek-ai/dsh-subprocess-endpoint'
+- id: pwsh
+  name: '@deepseek-ai/dsh-pwsh-endpoint'
+  config:
+    cwd: C:\projects\workspace
+```
+
+The providers declare `inject = ['endpoint']`, so the one authenticated channel serves the filesystem, subprocess, and PowerShell providers. A deployment that mounts `tool-fs-search` also names ripgrep on the Windows machine with `ripgrepPath`, because the packaged binary's path belongs to the harness host.
+
+### Network exposure
+
+`--bind` defaults to `127.0.0.1`. Reach the helper from the harness host through an SSH tunnel or port forward and keep the host configuration on the forwarded address; the pre-shared key is the only authentication, has no forward secrecy, and should not be published by binding a network interface.
+
+### Acceptance
+
+`scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver: it boots a real composition on the harness host, connects to the started helper through the forwarded address, and drives the model-facing `pwsh` and filesystem tools against the remote files and processes, starts and resolves a built-in Windows executable through `ctx.subprocess`, and covers the PSK mismatch and provider-swap schema checks. Run `pnpm exec tsx scripts/verify-windows-endpoint.ts --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`; it prints one `PASS` or `FAIL` line per scenario and ends with the `SUMMARY <passed>/<total> scenarios passed` line.
+
+<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+
+<a id="cordis-surface"></a>
+
+## Cordis API
+
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxendpoint--endpointconnection"></a>
+
+### `ctx.endpoint` — `EndpointConnection`
+
+Connection service registered as `ctx.endpoint`.
+
+Providers declare `inject = ['endpoint']`, so the service is ready before they load and is disposed after them; its disposal closes the shared channel, and the remote kill-on-close Job Objects terminate every process tree that channel carried.
+
+```ts cordis-catalog
+/**
+ * The channel providers share: the open one, the one being opened, or a fresh authenticated one.
+ * @returns the session to send primitives over.
+ * @throws EndpointExecutionError when the service was disposed, or EndpointTransportError when the
+ *   secret, deadline, or handshake cannot be used.
+ */
+connect(): Promise<EndpointSessionApi>
+
+/**
+ * Close the shared channel and wait until it is closed.
+ * @returns a promise that settles once the socket closed; idempotent.
+ */
+dispose(): Promise<void>
+```
+
+Source: [`packages/experimental/endpoint/src/index.ts`](../../packages/experimental/endpoint/src/index.ts)
+<!-- END GENERATED cordis-surface -->

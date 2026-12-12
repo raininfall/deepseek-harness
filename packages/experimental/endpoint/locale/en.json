@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Endpoint connection",
+    "description": "Share one authenticated connection with every provider for a Windows execution endpoint."
+  }
+}

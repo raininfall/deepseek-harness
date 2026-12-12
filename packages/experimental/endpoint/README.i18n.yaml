@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/endpoint/README.md
+/:
+  en: 21ffc98fb02394fe
+  zh: e21691800fc2473f
+/deepseek-ai-dsh-endpoint:
+  en: ddc9a8daf3c4d16e
+  zh: 4822880d8facbbf9
+/deepseek-ai-dsh-endpoint/summary:
+  en: efdc23ec68812f79
+  zh: 81f2e490c4d59037
+/deepseek-ai-dsh-endpoint/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 220ada94d2b54858
+/deepseek-ai-dsh-endpoint/use-this-package:
+  en: 8b0f21591af5a97f
+  zh: 3594ef7d768d0697
+/deepseek-ai-dsh-endpoint/use-this-package/minimal-configuration:
+  en: 37410453a37f227c
+  zh: 554f35a3dc48eaed
+/deepseek-ai-dsh-endpoint/use-this-package/connection-lifecycle:
+  en: 88b086181a90eb54
+  zh: 5cf0a317322695b3
+/deepseek-ai-dsh-endpoint/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 7ae097f3abcc5d9c
+/deepseek-ai-dsh-endpoint/understand-the-implementation/source-map:
+  en: 9efc4cbe5f543390
+  zh: 6b29d24d34e5bfff
+/deepseek-ai-dsh-endpoint/understand-the-implementation/main-flow:
+  en: 95bc2401ed816988
+  zh: 2ea9f841429606c3
+/deepseek-ai-dsh-endpoint/understand-the-implementation/invariants-and-ownership:
+  en: 3cf2e5f22beb0e4b
+  zh: 88e6dfa304d25faf
+/deepseek-ai-dsh-endpoint/further-exploration:
+  en: 4db6bb6bdcb374ac
+  zh: a9516d41b3216cfb
+/deepseek-ai-dsh-endpoint/model-experience:
+  en: 468bcbd9e6e94de7
+  zh: f6fbb8b5e47a358f
+/deepseek-ai-dsh-endpoint/model-experience/kv-cache-effect:
+  en: e290ccc9b3c92c08
+  zh: 8b274da01e931eee
+/deepseek-ai-dsh-endpoint/known-limitations-and-deferred-work:
+  en: 67dec77d1ff2e3f8
+  zh: 36ee3cb0024500eb
+/deepseek-ai-dsh-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: f422d9834db221b7
+  zh: 02dc8915bffac328

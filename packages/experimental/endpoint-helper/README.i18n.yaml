@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/endpoint-helper/README.md
+/:
+  en: 4be9a6dab00a71fc
+  zh: 7bd100cd32d99cd2
+/deepseek-ai-dsh-endpoint-helper:
+  en: 16cd39e1c074be34
+  zh: f0489d1d42e912a9
+/deepseek-ai-dsh-endpoint-helper/summary:
+  en: 46e728386fee074e
+  zh: 1bc05f884155e0c6
+/deepseek-ai-dsh-endpoint-helper/table-of-contents:
+  en: 80b31a934611cb4a
+  zh: 46bb66b8cdf45c4f
+/deepseek-ai-dsh-endpoint-helper/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-endpoint-helper/use-this-package/when-to-use-it:
+  en: 9ffecdbeff3834af
+  zh: 82892abce7c29262
+/deepseek-ai-dsh-endpoint-helper/use-this-package/running-the-helper:
+  en: 0ca297aaf6e528ee
+  zh: 2ff193e66fe5e13a
+/deepseek-ai-dsh-endpoint-helper/use-this-package/first-run-and-the-secret:
+  en: 310be2bdcdef9d38
+  zh: 7b7eef76857849c6
+/deepseek-ai-dsh-endpoint-helper/use-this-package/deployment-layout:
+  en: 73a9f9a63f3c47bf
+  zh: b7797c07099c7e31
+/deepseek-ai-dsh-endpoint-helper/use-this-package/host-configuration:
+  en: 735978450806e0f9
+  zh: bd6027c87d1880a0
+/deepseek-ai-dsh-endpoint-helper/use-this-package/network-exposure:
+  en: fc025c20f2431c68
+  zh: 10e079db830f1627
+/deepseek-ai-dsh-endpoint-helper/use-this-package/verification:
+  en: e270cdc5aa3b4d1f
+  zh: 65c8031cf6e9a1aa
+/deepseek-ai-dsh-endpoint-helper/understand-the-implementation:
+  en: bf61f4df382158b3
+  zh: e7d2b712bbddf575
+/deepseek-ai-dsh-endpoint-helper/further-exploration:
+  en: 1bf98c1234084fd9
+  zh: 7e8131ad4944707a
+/deepseek-ai-dsh-endpoint-helper/known-limitations-and-deferred-work:
+  en: a9f4bb0fa1db74f3
+  zh: 51e556d43e068d73
+/deepseek-ai-dsh-endpoint-helper/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e158493cbe7c759c

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote-PowerShell-Ausführung",
+    "description": "Führt Befehle über den Ausführungsendpunkt auf einem Windows-Rechner aus."
+  }
+}

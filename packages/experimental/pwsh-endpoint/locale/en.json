@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote PowerShell execution",
+    "description": "Run commands on a Windows machine through the execution endpoint."
+  }
+}

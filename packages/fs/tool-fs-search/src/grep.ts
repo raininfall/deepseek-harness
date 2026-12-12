@@ -51,6 +51,8 @@ export interface GrepToolCaps {
   stderrMaxBytes: number
   /** Cooperative tool-call budget (ms) attached as `ToolDefinition.timeoutMs`. */
   timeoutMs: number
+  /** Configured ripgrep executable resolved in the subprocess provider's execution world; omitted uses the packaged binary. */
+  ripgrepPath?: string
 }
 
 /** Validated `grep` arguments. */
@@ -325,7 +327,7 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       const input = parseGrepArgs(args)
       const argv = buildGrepCommand(input)
       const run = exec.environment === undefined
-        ? await runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
+        ? await runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes, caps.ripgrepPath)
         : await searchEnvironment(exec, exec.environment, 'grep', argv, caps.rawOutputMaxBytes)
       if (run.noMatches) return { matches: [] }
 

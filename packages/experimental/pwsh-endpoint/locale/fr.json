@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Exécution PowerShell à distance",
+    "description": "Exécute des commandes sur une machine Windows via le point de terminaison d'exécution."
+  }
+}

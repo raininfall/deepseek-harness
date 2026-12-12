@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "リモート PowerShell 実行",
+    "description": "実行エンドポイント経由で Windows マシン上のコマンドを実行します。"
+  }
+}

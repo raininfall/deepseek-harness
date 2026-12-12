@@ -97,6 +97,12 @@ export interface Config {
    * `@deepseek-ai/dsh-tool-call-timeout-policy` through `exec.signal`.
    */
   timeoutMs?: number
+  /**
+   * Ripgrep executable to run instead of the packaged binary: an absolute path or a bare program
+   * name, resolved in the subprocess provider's execution world. A composition whose provider owns
+   * another machine names ripgrep on that machine.
+   */
+  ripgrepPath?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -109,10 +115,11 @@ export const Config: z<Config> = z.object({
   graceMs: z.number().default(SEARCH_GRACE_MS),
   stderrMaxBytes: z.number().default(SEARCH_STDERR_MAX_BYTES),
   timeoutMs: z.number().default(SEARCH_TIMEOUT_MS),
+  ripgrepPath: z.string(),
 })
 
-/** The shape after schemastery applied the defaults. */
-type ResolvedConfig = Required<Config>
+/** The shape after schemastery applied the defaults, keeping the optional executable undeclared as undefined. */
+type ResolvedConfig = Required<Omit<Config, 'ripgrepPath'>> & Pick<Config, 'ripgrepPath'>
 
 /** Every search cap counts items/bytes/milliseconds — a positive integer, or retention and timeout arithmetic misbehaves silently. */
 function assertPositiveInteger(name: string, value: number): void {
@@ -152,6 +159,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     graceMs: resolved.graceMs,
     stderrMaxBytes: resolved.stderrMaxBytes,
     timeoutMs: resolved.timeoutMs,
+    ...resolved.ripgrepPath === undefined ? {} : { ripgrepPath: resolved.ripgrepPath },
   })
   applyGrepTool(ctx, {
     maxMatches: resolved.grepMaxMatches,
@@ -161,5 +169,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     graceMs: resolved.graceMs,
     stderrMaxBytes: resolved.stderrMaxBytes,
     timeoutMs: resolved.timeoutMs,
+    ...resolved.ripgrepPath === undefined ? {} : { ripgrepPath: resolved.ripgrepPath },
   })
 }

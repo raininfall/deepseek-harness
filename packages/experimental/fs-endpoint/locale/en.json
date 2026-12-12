@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Windows files",
+    "description": "Read, write, edit, and move files on a Windows machine through the shared execution endpoint."
+  }
+}

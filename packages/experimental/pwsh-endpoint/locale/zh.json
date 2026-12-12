@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "远程 PowerShell 执行",
+    "description": "通过执行端点在 Windows 机器上运行命令。"
+  }
+}

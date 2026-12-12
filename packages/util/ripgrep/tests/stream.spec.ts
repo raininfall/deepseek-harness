@@ -22,6 +22,15 @@ describe('packaged rg spawning', () => {
     expect(spawn).toHaveBeenCalledWith({ ...spec, argv: [await resolveRgPath(), '--no-config', '--files'] })
   })
 
+  it('runs the executable a deployment resolved instead of the packaged one', async () => {
+    const child = handle(undefined)
+    const spawn = vi.fn(() => child)
+    const spec: SubprocessSpawnSpec = { argv: ['--files'], cwd: '/workspace', graceMs: 5,
+      stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 20 } } }
+    await expect(spawnRipgrep({ spawn }, spec, 'C:\\tools\\rg.exe')).resolves.toBe(child)
+    expect(spawn).toHaveBeenCalledWith({ ...spec, argv: ['C:\\tools\\rg.exe', '--no-config', '--files'] })
+  })
+
   it('preserves synchronous provider failures', async () => {
     const failure = new Error('cannot spawn')
     await expect(spawnRipgrep({ spawn() { throw failure } }, { argv: [], cwd: '/', graceMs: 1,

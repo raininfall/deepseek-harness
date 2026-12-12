@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_HELPER_BIND,
+  DEFAULT_HELPER_PORT,
+  HelperArgumentError,
+  helperUsage,
+  parseHelperArgs,
+} from '../src/args.ts'
+import { defaultSecretPath } from '../src/secret.ts'
+
+/**
+ * Parse one rejected command line and return its typed failure.
+ * @param argv - arguments to parse.
+ * @returns the failure the parser threw.
+ * @throws Error when the command line is accepted.
+ */
+function rejection(argv: readonly string[]): HelperArgumentError {
+  try {
+    parseHelperArgs(argv)
+  } catch (error) {
+    if (error instanceof HelperArgumentError) return error
+    throw error
+  }
+  throw new Error(`expected ${JSON.stringify(argv)} to be rejected`)
+}
+
+describe('endpoint helper arguments', () => {
+  it('uses the documented defaults', () => {
+    expect(parseHelperArgs([])).toEqual({
+      port: 3082,
+      bind: '127.0.0.1',
+      secretFile: defaultSecretPath(),
+      showSecret: false,
+      help: false,
+    })
+    expect(DEFAULT_HELPER_PORT).toBe(3082)
+    expect(DEFAULT_HELPER_BIND).toBe('127.0.0.1')
+  })
+
+  it('accepts a separated value and a joined value for every valued option', () => {
+    expect(parseHelperArgs(['--port', '4000', '--bind', '127.0.0.2', '--secret-file', '/tmp/secret'])).toEqual({
+      port: 4000,
+      bind: '127.0.0.2',
+      secretFile: '/tmp/secret',
+      showSecret: false,
+      help: false,
+    })
+    expect(parseHelperArgs(['--port=4001', '--bind=127.0.0.3', '--secret-file=/tmp/other'])).toEqual({
+      port: 4001,
+      bind: '127.0.0.3',
+      secretFile: '/tmp/other',
+      showSecret: false,
+      help: false,
+    })
+  })
+
+  it('accepts the boolean options without a value', () => {
+    expect(parseHelperArgs(['--show-secret'])).toMatchObject({ showSecret: true, help: false })
+    expect(parseHelperArgs(['--help'])).toMatchObject({ help: true, showSecret: false })
+  })
+
+  it('rejects unknown options and positional arguments', () => {
+    const unknown = rejection(['--verbose'])
+    expect(unknown.code).toBe('UNKNOWN_OPTION')
+    expect(unknown.message).toContain('unknown option --verbose')
+
+    const positional = rejection(['3082'])
+    expect(positional.code).toBe('UNEXPECTED_ARGUMENT')
+    expect(positional.message).toContain('unexpected argument')
+  })
+
+  it('rejects a valued option with no value', () => {
+    for (const argv of [['--port'], ['--bind'], ['--secret-file'], ['--port', '--bind', '127.0.0.1']] as const) {
+      const error = rejection(argv)
+      expect(error.code, argv.join(' ')).toBe('MISSING_VALUE')
+      expect(error.message).toContain('requires a value')
+    }
+  })
+
+  it('rejects an empty value', () => {
+    for (const argv of [['--bind='], ['--secret-file='], ['--port', '']] as const) {
+      const error = rejection(argv)
+      expect(error.code, argv.join(' ')).toBe('EMPTY_VALUE')
+      expect(error.message).toContain('non-empty')
+    }
+  })
+
+  it('rejects ports outside the TCP range and non-integer ports', () => {
+    for (const value of ['0', '65536', '3.5', '40a', '-1', '9007199254740993']) {
+      const error = rejection(['--port', value])
+      expect(error.code, value).toBe('INVALID_PORT')
+      expect(error.message).toContain('1 to 65535')
+      expect(error.message).toContain(value)
+    }
+  })
+
+  it('rejects a value written after a boolean option', () => {
+    const error = rejection(['--show-secret=yes'])
+    expect(error.code).toBe('UNEXPECTED_VALUE')
+    expect(error.message).toContain('takes no value')
+  })
+
+  it('mentions every option in the help text', () => {
+    const usage = helperUsage()
+    for (const option of ['--port', '--bind', '--secret-file', '--show-secret', '--help']) {
+      expect(usage).toContain(option)
+    }
+    expect(usage.endsWith('\n')).toBe(true)
+  })
+})

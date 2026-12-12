@@ -53,6 +53,12 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/read-aloud-bundle': '@deepseek-ai/dsh-read-aloud-bundle',
   'packages/experimental/client-ui-sidechat': '@deepseek-ai/dsh-client-ui-sidechat',
   'packages/experimental/llm-mock': '@deepseek-ai/dsh-llm-mock',
+  'packages/experimental/windows-endpoint': '@deepseek-ai/dsh-windows-endpoint',
+  'packages/experimental/pwsh-endpoint': '@deepseek-ai/dsh-pwsh-endpoint',
+  'packages/experimental/endpoint': '@deepseek-ai/dsh-endpoint',
+  'packages/experimental/fs-endpoint': '@deepseek-ai/dsh-fs-endpoint',
+  'packages/experimental/endpoint-helper': '@deepseek-ai/dsh-endpoint-helper',
+  'packages/experimental/subprocess-endpoint': '@deepseek-ai/dsh-subprocess-endpoint',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */

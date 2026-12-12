@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/subprocess-endpoint/README.md
+/:
+  en: 09cbfa3e812bde1e
+  zh: 5b1e4f1702d46556
+/deepseek-ai-dsh-subprocess-endpoint:
+  en: b7eb8ce48ba36a20
+  zh: c27c8730aa46a365
+/deepseek-ai-dsh-subprocess-endpoint/summary:
+  en: d8210126afb61300
+  zh: 62d499d5fb3c4b44
+/deepseek-ai-dsh-subprocess-endpoint/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 220ada94d2b54858
+/deepseek-ai-dsh-subprocess-endpoint/use-this-package:
+  en: 8fb72792108222e7
+  zh: 66d2f8191096ac59
+/deepseek-ai-dsh-subprocess-endpoint/use-this-package/when-to-choose-it:
+  en: ad6f188a479f421a
+  zh: 1d4a148da31871ff
+/deepseek-ai-dsh-subprocess-endpoint/use-this-package/minimal-configuration:
+  en: 24f48348f1d52bbc
+  zh: 772d38eaad7e1d1a
+/deepseek-ai-dsh-subprocess-endpoint/use-this-package/attaching-the-helper-side:
+  en: 273cb64036875775
+  zh: 796a7ccd81d2ad20
+/deepseek-ai-dsh-subprocess-endpoint/use-this-package/naming-ripgrep-on-the-remote-machine:
+  en: e57e6f913de3efd2
+  zh: 7493e9bb98f18cf8
+/deepseek-ai-dsh-subprocess-endpoint/understand-the-implementation:
+  en: ee4615a04fa6503d
+  zh: ee2c5fb2204a43cf
+/deepseek-ai-dsh-subprocess-endpoint/understand-the-implementation/stdio-the-channel-carries:
+  en: 4fb1a2b57c83d707
+  zh: 9ae654c4a59e7c56
+/deepseek-ai-dsh-subprocess-endpoint/understand-the-implementation/process-lifetime:
+  en: 710c9b00318786bb
+  zh: dcc2b1a3a05be20a
+/deepseek-ai-dsh-subprocess-endpoint/understand-the-implementation/source-map:
+  en: 57616aee74f76c72
+  zh: d239d861180945f6
+/deepseek-ai-dsh-subprocess-endpoint/further-exploration:
+  en: d39baf6968535199
+  zh: 4252a5139b94e18e
+/deepseek-ai-dsh-subprocess-endpoint/model-experience:
+  en: de540e2d69be9021
+  zh: c92d754aad119bd7
+/deepseek-ai-dsh-subprocess-endpoint/model-experience/kv-cache-effect:
+  en: e290ccc9b3c92c08
+  zh: 33c581ce0c196a7e
+/deepseek-ai-dsh-subprocess-endpoint/known-limitations-and-deferred-work:
+  en: 32ebb3c6d363407b
+  zh: f38d93abce827d9a
+/deepseek-ai-dsh-subprocess-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: a4e35009d95ae203
+  zh: cf96b59035e38175

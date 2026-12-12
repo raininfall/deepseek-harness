@@ -1411,6 +1411,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'endpoint',
+    summary: 'Connection service registered as `ctx.endpoint`.',
+    description: 'Connection service registered as `ctx.endpoint`.\n\nProviders declare `inject = [\'endpoint\']`, so the service is ready before they load and is disposed after them; its disposal closes the shared channel, and the remote kill-on-close Job Objects terminate every process tree that channel carried.',
+    methods: [
+      {
+        signature: 'connect(): Promise<EndpointSessionApi>',
+        description: 'The channel providers share: the open one, the one being opened, or a fresh authenticated one.',
+        parameters: [],
+        returns: 'the session to send primitives over.',
+        throws: ['EndpointExecutionError when the service was disposed, or EndpointTransportError when the secret, deadline, or handshake cannot be used.'],
+      },
+      {
+        signature: 'dispose(): Promise<void>',
+        description: 'Close the shared channel and wait until it is closed.',
+        parameters: [],
+        returns: 'a promise that settles once the socket closed; idempotent.',
+      },
+    ],
+  },
+  {
     key: 'environmentOption',
     summary: 'Serves the New Session execution-environment option.',
     description: 'Serves the New Session execution-environment option. The environments and the Session\'s selection come from `ctx.toolEnvironments`, whose `set()` validates the environment and its directory and appends the Session\'s `workspace-root/change`; the directory menu reads the environment through EnvironmentFiles.',
@@ -8486,6 +8506,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EncodedImageAttachment {\n    mediaType: ImageMediaType;\n    data: string;\n    name?: string;\n}',
   },
   {
+    name: 'EndpointCallAnswer',
+    declaration: 'export type EndpointCallAnswer = {\n    readonly ok: true;\n    readonly value: JsonValue | undefined;\n} | {\n    readonly ok: false;\n    readonly code: string | undefined;\n    readonly message: string;\n};',
+  },
+  {
+    name: 'EndpointCallRequest',
+    declaration: 'export type EndpointCallRequest = {\n    readonly [field: string]: JsonValue;\n};',
+  },
+  {
+    name: 'EndpointClose',
+    declaration: 'export type EndpointClose = {\n    readonly kind: \'closed\';\n} | {\n    readonly kind: \'failed\';\n    readonly error: Error;\n};',
+  },
+  {
+    name: 'EndpointExecutionError',
+    declaration: 'export class EndpointExecutionError extends HarnessError {\n    declare readonly code: EndpointExecutionErrorCode;\n}',
+  },
+  {
+    name: 'EndpointExecutionErrorCode',
+    declaration: 'export type EndpointExecutionErrorCode = \'ENDPOINT_SPAWN_FAILED\' | \'ENDPOINT_KILL_FAILED\' | \'ENDPOINT_WORKDIR\' | \'ENDPOINT_PROTOCOL\' | \'ENDPOINT_CLOSED\' | \'ENDPOINT_CANCELLED\';',
+  },
+  {
+    name: 'EndpointHandle',
+    declaration: 'export type EndpointHandle = BrandedNumber<\'windows-endpoint-handle\'>;',
+  },
+  {
+    name: 'EndpointSessionApi',
+    declaration: 'export interface EndpointSessionApi {\n    readonly closed: Promise<EndpointClose>;\n    readonly isOpen: boolean;\n    register(handle: EndpointHandle, accept: (result: ExitResult) => void): () => void;\n    spawn(fields: SpawnFields): Promise<SpawnAnswer>;\n    read(handle: EndpointHandle, stream: OutputStream, maxBytes: number): Promise<StreamAnswer>;\n    kill(handle: EndpointHandle): Promise<KillAnswer>;\n    call(request: EndpointCallRequest, signal?: AbortSignal): Promise<EndpointCallAnswer>;\n    dispose(): void;\n}',
+  },
+  {
     name: 'EnteredWorktree',
     declaration: 'export interface EnteredWorktree {\n    path: string;\n    branch?: string;\n    repositoryRoot: string;\n}',
   },
@@ -8620,6 +8668,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EveryScheduleRecord',
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'ExitResult',
+    declaration: 'export interface ExitResult {\n    readonly handle: EndpointHandle;\n    readonly code?: number;\n    readonly signal?: string;\n    readonly timedOut?: boolean;\n    readonly aborted?: boolean;\n}',
   },
   {
     name: 'FeedbackCategory',
@@ -9774,6 +9826,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KillAnswer',
+    declaration: 'export type KillAnswer = {\n    readonly kind: \'acknowledged\';\n} | {\n    readonly kind: \'refused\';\n    readonly error: EndpointExecutionError;\n} | {\n    readonly kind: \'failed\';\n    readonly error: Error;\n};',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -10404,6 +10460,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OTelEventScalar',
     declaration: 'export type OTelEventScalar = string | number | boolean;',
+  },
+  {
+    name: 'OutputStream',
+    declaration: 'export type OutputStream = typeof OUTPUT_STREAM_STDOUT | typeof OUTPUT_STREAM_STDERR;',
   },
   {
     name: 'OwnerIdentityRequest',
@@ -12322,6 +12382,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
   },
   {
+    name: 'SpawnAnswer',
+    declaration: 'export type SpawnAnswer = {\n    readonly kind: \'spawned\';\n    readonly handle: EndpointHandle;\n} | {\n    readonly kind: \'refused\';\n    readonly error: EndpointExecutionError;\n} | {\n    readonly kind: \'failed\';\n    readonly error: Error;\n};',
+  },
+  {
+    name: 'SpawnFields',
+    declaration: 'export interface SpawnFields {\n    readonly commandLine: string;\n    readonly cwd: string;\n    readonly env: Readonly<Record<string, string | null>>;\n    readonly stdin: string | null;\n}',
+  },
+  {
     name: 'SpeechAutomaticChoice',
     declaration: 'export type SpeechAutomaticChoice = \'auto\';',
   },
@@ -12452,6 +12520,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StreamableHttpConfig',
     declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    catalogDescriptionMaxLength: number;\n}',
+  },
+  {
+    name: 'StreamAnswer',
+    declaration: 'export type StreamAnswer = {\n    readonly kind: \'chunk\';\n    readonly payload: Buffer;\n    readonly eof: boolean;\n} | {\n    readonly kind: \'failed\';\n    readonly error: Error;\n};',
   },
   {
     name: 'StreamChunk',

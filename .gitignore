@@ -14,6 +14,8 @@ examples/*/*.jsonl
 .sessions/
 examples/*/.sessions/
 coverage/
+# Local build/live-evidence output; evidence is reviewed from the working tree, not committed.
+build/
 .coverage-times.json
 .doc-typecheck-*/
 .node-next-types-*/

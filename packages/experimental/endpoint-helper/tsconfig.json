@@ -1,0 +1,30 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../util/home-paths"
+    },
+    {
+      "path": "../fs-endpoint"
+    },
+    {
+      "path": "../subprocess-endpoint"
+    },
+    {
+      "path": "../windows-endpoint"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/fs-endpoint/README.md
+/:
+  en: cba63f5b7caefe5e
+  zh: 77ca9f10c6c4bdac
+/deepseek-ai-dsh-fs-endpoint:
+  en: ff9a645ac906085d
+  zh: 8ba4613008c1eb6e
+/deepseek-ai-dsh-fs-endpoint/summary:
+  en: a935efdeaa25a60f
+  zh: 1867e6459f344b06
+/deepseek-ai-dsh-fs-endpoint/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 220ada94d2b54858
+/deepseek-ai-dsh-fs-endpoint/use-this-package:
+  en: 7f4aefd4602f917c
+  zh: 952b34d65acf96c3
+/deepseek-ai-dsh-fs-endpoint/use-this-package/when-to-choose-it:
+  en: 6f1c31cd208f9a0b
+  zh: 919eb62e5c25246c
+/deepseek-ai-dsh-fs-endpoint/use-this-package/minimal-configuration:
+  en: 15e970c2eeb403dc
+  zh: 3920a99e4a001101
+/deepseek-ai-dsh-fs-endpoint/use-this-package/attaching-the-helper-side:
+  en: 44e78a75645e3df2
+  zh: ba30a7e57d7053a2
+/deepseek-ai-dsh-fs-endpoint/use-this-package/allowed-roots:
+  en: dc3a0ea9f2fa69fb
+  zh: 53fcb6f4fbe349cc
+/deepseek-ai-dsh-fs-endpoint/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 7ae097f3abcc5d9c
+/deepseek-ai-dsh-fs-endpoint/understand-the-implementation/design-concept:
+  en: a81940c8e828047e
+  zh: 4f3058eacf4d5efe
+/deepseek-ai-dsh-fs-endpoint/understand-the-implementation/source-map:
+  en: 15b3aa174f489b4f
+  zh: cee395d1e847afe2
+/deepseek-ai-dsh-fs-endpoint/understand-the-implementation/main-flow:
+  en: ec99b44694accb67
+  zh: 23f1b5a4105bfc5a
+/deepseek-ai-dsh-fs-endpoint/understand-the-implementation/invariants-and-ownership:
+  en: 051d5b77da3346b1
+  zh: f8dc56b2129eddd8
+/deepseek-ai-dsh-fs-endpoint/further-exploration:
+  en: 113b6cdaea534fea
+  zh: 6ca972bd7e452e2b
+/deepseek-ai-dsh-fs-endpoint/model-experience:
+  en: 91b880413f5709dd
+  zh: 8ff9638ec53a227c
+/deepseek-ai-dsh-fs-endpoint/model-experience/kv-cache-effect:
+  en: 92b9f90525f747bb
+  zh: 7f71e7208eef38ca
+/deepseek-ai-dsh-fs-endpoint/known-limitations-and-deferred-work:
+  en: fd05f7c16e1930da
+  zh: 8b91fb5280965e66
+/deepseek-ai-dsh-fs-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: 92749e41dd36b7f7
+  zh: 1686e9818e5da881

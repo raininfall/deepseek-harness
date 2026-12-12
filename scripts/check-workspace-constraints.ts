@@ -266,6 +266,10 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-subprocess': ['lib/control.js'],
   // The execution environment daemon is copied alone to another machine as its own bundle.
   '@deepseek-ai/dsh-environment': ['lib/daemon.js'],
+  // The filesystem family is a separate helper-side entry beside the provider plugin.
+  '@deepseek-ai/dsh-fs-endpoint': ['lib/helper.js', 'lib/wire-*.js'],
+  // The subprocess facts family is a separate helper-side entry beside the provider plugin.
+  '@deepseek-ai/dsh-subprocess-endpoint': ['lib/helper.js', 'lib/wire-*.js'],
   // SSH launches a private helper and shares wire definitions and TLS setup
   // between that helper and the connection owner.
   '@deepseek-ai/dsh-ssh': [

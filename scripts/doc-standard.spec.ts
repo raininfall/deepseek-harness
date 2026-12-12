@@ -68,6 +68,8 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/experimental/webworker-packer': 'Build-time VFS image packer and command library.',
   'packages/experimental/webworker-runtime': 'Browser worker runtime library with explicit host entry points.',
   'packages/experimental/hook-protocol': 'Shared wire-protocol library between the hook bridges.',
+  'packages/experimental/windows-endpoint': 'Shared wire frames, TLS channel, and helper execution primitives between the Windows helper and its host providers; no plugin entry.',
+  'packages/experimental/endpoint-helper': 'Deployable helper process composed from the Windows endpoint and filesystem families; the library and bin export no plugin entry.',
   'packages/experimental/liveshare-protocol': 'Shared wire frames and identity contract; plain module exports with no plugin entry.',
   'packages/identity/anonymous-user-id': 'Harness-home identity helper with no plugin registration.',
   'packages/sandbox/sandbox-windows-acl': 'Windows ACL sandbox library consumed by sandbox-local.',

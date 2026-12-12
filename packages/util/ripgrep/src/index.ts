@@ -33,11 +33,17 @@ export function resolveRgPath(): Promise<string> {
  * preprocessor. The caller owns exit classification and process cleanup.
  * @param subprocess - the composed subprocess service.
  * @param spec - cwd, rg arguments (without the executable), stdio, signal and termination grace.
+ * @param executable - executable to run instead of the packaged one, already resolved in the
+ *   provider's execution world; omitted uses the packaged binary.
  * @returns the live subprocess handle; resolution and synchronous spawn failures reject.
  */
-export async function spawnRipgrep(subprocess: Pick<SubprocessRuntime, 'spawn'>, spec: SubprocessSpawnSpec): Promise<SubprocessHandle> {
-  const executable = await resolveRgPath()
-  return subprocess.spawn({ ...spec, argv: [executable, '--no-config', ...spec.argv] })
+export async function spawnRipgrep(
+  subprocess: Pick<SubprocessRuntime, 'spawn'>,
+  spec: SubprocessSpawnSpec,
+  executable?: string,
+): Promise<SubprocessHandle> {
+  const program = executable ?? await resolveRgPath()
+  return subprocess.spawn({ ...spec, argv: [program, '--no-config', ...spec.argv] })
 }
 
 /** Exit facts and whether the line consumer requested early termination. */

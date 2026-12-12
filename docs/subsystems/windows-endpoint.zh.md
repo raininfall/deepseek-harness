@@ -1,0 +1,134 @@
+# Windows 执行端点
+
+[English](windows-endpoint.md) | 中文
+
+Windows 端点让 Harness 宿主机保留模型、Session 日志与模型可见工具，而由另一台 Windows 机器拥有文件与进程。长驻的 Node helper 监听一条预共享密钥 TLS 连接并应答执行原语；[`dsh-endpoint`](../../packages/experimental/endpoint/README.zh.md) 拥有该连接，三个 provider 把它挂载到既有的 filesystem、subprocess 与 shell seam 之下。不存在 Windows 专属的模型工具。
+
+## Transport 与信任
+
+一条 TLS 1.2 连接承载 `[type][bodyLength][body]` 帧。`PSK-AES256-GCM-SHA384` 是唯一允许的密码套件，因此没有 256 位预共享密钥的对端无法完成握手，也不存在未认证的降级路径。secret 是对称且静态的：它双向认证，没有前向保密，支持单个授权 host 并靠手动轮换。第二个 host、按 host 审计或轮换需求会推动端点升级为 mTLS。
+
+helper 以连接用户的 Windows 身份运行。线上没有沙箱原语；真正的隔离是在远端机器上应用的 Windows ACL 受限令牌沙箱。Provider 侧的 allowed roots 限制模型提供的文件系统路径，但 shell executor 运行的一条命令仍能触达该用户可达的一切。
+
+## 帧与原语
+
+request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出头加最多 1 MiB 负载。控制帧体上限为 16 MiB，使一条文件系统请求或应答能放进一个帧；各 provider 把每个文件负载限制在该上限之下，过大的负载是类型化的文件系统失败，而不是断开的连接。
+
+进程原语是 `spawn`、`read-stream` 与 `kill`。`spawn` 接收一条引号由 host 负责的完整命令行；helper 按 `CommandLineToArgvW` 规则切分，并把可执行文件放进 kill-on-close 的 Job Object。它的环境条目覆盖 helper 自身环境，值为 `null` 的条目会移除继承来的名字，使调用方能丢掉一项。输出是拉取而非推送：每条流有自己的有界 reader，因此写 stderr 的进程不会阻塞等待 stdout 的 host，停止拉取的 host 会阻塞进程而不是让 helper 内存增长。已结算的进程以 exit 帧到达，绝不作为 response error。标准输入在 spawn 时写入一次即关闭；既没有运行时写入原语，也没有终端原语。
+
+扩展在进程原语之外承载其他请求族。[`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.zh.md) 拥有 `fs.*` 族：解析、元数据、列目录、文本与字节读取、文本流、写入、编辑、补丁、删除与移动。[`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.zh.md) 拥有 `subprocess.*` 族：在 helper 的 `PATH` 中查找可执行文件，以及该执行世界的平台与默认 shell。
+
+## 共享连接与 provider
+
+`ctx.endpoint` 首次使用时打开通道，在 provider 之间共享一次进行中的尝试与已打开的通道，并为后续工作替换已结束的通道。通道结束时各 provider 自行结算自己的工作；它承载过的任何工作都不会重放。服务在销毁时关闭通道，远端的 kill-on-close Job 终止该通道承载过的每一棵进程树。
+
+`dsh-pwsh-endpoint` 以 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 提供 `ctx.shell`；`dsh-fs-endpoint` 在远端机器上运行本地 provider 的发布与守卫规则来提供 `ctx.fs`；`dsh-subprocess-endpoint` 为该机器上的批处理进程提供 `ctx.subprocess`。一个组合为每个 seam 挂载一个 provider，因此模型工具及其 schema 与本地运行没有差别。
+
+`glob` 与 `grep` 运行打包的 ripgrep 二进制，其路径属于 Harness 宿主机，因此远端进程组合通过 `dsh-tool-fs-search` 的 `ripgrepPath` 指定那台机器的可执行文件。subprocess provider 拒绝 `'pipe'` 标准输入与独立的 control 通道，因此在端点获得运行时输入与终端原语之前，LSP server 与常驻 shell 仍留在宿主机。
+
+## 文件系统身份与 allowed roots
+
+文件系统 target key 是远端规范 Windows 路径。Provider 在拥有文件的机器上解析它，以不区分大小写、按路径边界的方式比较 root，并对位于所有已配置 allowed root 之外的 target 返回 `FS_SANDBOX_DENIED`。Root 在首次使用时于远端规范化，因此以 junction 形式配置的 root 会授权其真实目录。每个接收 target 的操作都会再次检查边界；不信任 helper 执行该边界。
+
+## 进程生命周期与取消
+
+Host 负责 arm deadline 并观察调用方 abort。在准备阶段或 spawn 往返期间触发的 deadline 返回已结算的 `timedOut` handle；在进程运行期间触发的 deadline 发送 `kill` 并分类已结算的进程。发布前的调用方 abort 会 reject 调用；发布后的 abort 发送 `kill` 并把进程分类为 `aborted`。首因分类归 host 所有。
+
+连接丢失会把承载过的每个进程结算为 `killed`，并在标准错误上留下与阶段无关的说明。helper 的 kill-on-close Job 会终止整棵树，因此不需要先到达 kill 请求。后续命令会打开新通道并启动新进程；端点从不重连来重放可能已执行的动作。
+
+## 组合范围
+
+filesystem、shell 与 subprocess seam 与 transport 无关，因此远端文件系统工作、PowerShell 命令与模型工具共享同一个执行世界。假定宿主机文件系统访问的消费者——例如 Web workspace 视图——需要单独的集成；仅替换 provider 不会让它们感知远端。组合的 `tool-pwsh` 要求会话 workspace 是 Windows 路径。
+
+随发布附带的 preset 只在 harness 进程运行于 Windows 时挂载 `tool-pwsh`，因为 POSIX shell 旁边的 PowerShell 工具会重复 shell 表面。宿主机不是 Windows 的部署因此要在自己的组合里启用该行；否则端点提供了 `ctx.shell`，却没有工具能调用它。
+
+Session 的工作目录就是远端 workspace 路径，因此宿主机在该处接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略都接受 POSIX 路径、Windows 盘符路径或 UNC 共享。把宿主路径拼到 Session 目录上的消费者尚未感知远端——agent 指令加载器会向上查找 `.git` 标记，项目 skill 发现同理——因此部署方保持这些行不挂载。`permission-presets` 拒绝没有 `sandboxMode` 的 shell provider，而端点的 executor 不受约束，所以使用它的部署会省略该行。
+
+<a id="deployment"></a>
+## 部署
+
+部署有两侧：Windows 机器运行 `dsh-endpoint-helper`，宿主机挂载 `dsh-endpoint` 以及使用共享通道的 provider。
+
+### 在 Windows 机器上
+
+运行中的 helper 为每条通道挂载文件系统族与 subprocess 族。helper 以两个文件发布：`package.json` 与 `lib/bin.js`；此外还要在该机器上准备 Koffi 安装。把两个文件复制到例如 `C:\dsh-endpoint` 的目录，`bin.js` 保持在 `lib\` 下；在发布清单落位之前，先在该目录里从 npm 安装 Koffi：Koffi 的原生二进制来自 npm 在安装时按平台选择的可选包，而发布清单里含有 npm 无法解析的 workspace 依赖。
+
+```text
+mkdir C:\dsh-endpoint
+cd C:\dsh-endpoint
+npm install --no-save koffi@3.1.1
+copy <host-path>\package.json .
+copy <host-path>\lib\bin.js lib\
+dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
+```
+
+`dsh-endpoint-helper` 是包的 bin；当该 shim 不在 `PATH` 上时，`node lib\bin.js` 接受同样的选项。发布之后，在该目录执行 `npm install @deepseek-ai/dsh-endpoint-helper` 会安装同样的布局与 shim。首次运行会创建 secret 文件，父目录权限为 0700、文件权限为 0600，把值以 `generated secret: <secret>` 打印一次，并用 `icacls /inheritance:r /grant:r "<account>:F"` 把它限制到部署账户。之后的运行只读取文件、只打印 `secret file: <path>`，从不改写或轮换它。
+
+### 在宿主机上
+
+把打印出的 secret 放进 `@deepseek-ai/dsh-endpoint` 配置，并挂载部署所用的 provider：
+
+```yaml
+- id: endpoint
+  name: '@deepseek-ai/dsh-endpoint'
+  config:
+    host: 127.0.0.1
+    port: 3082
+    secret: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+- id: files
+  name: '@deepseek-ai/dsh-fs-endpoint'
+  config:
+    allowedRoots:
+      - C:\projects\workspace
+- id: processes
+  name: '@deepseek-ai/dsh-subprocess-endpoint'
+- id: pwsh
+  name: '@deepseek-ai/dsh-pwsh-endpoint'
+  config:
+    cwd: C:\projects\workspace
+```
+
+这些 provider 声明 `inject = ['endpoint']`，因此这一条认证通道同时服务文件系统、subprocess 与 PowerShell provider。挂载 `tool-fs-search` 的部署还要用 `ripgrepPath` 指定 Windows 机器上的 ripgrep，因为打包二进制的路径属于 harness 宿主机。
+
+### 网络暴露
+
+`--bind` 默认为 `127.0.0.1`。从宿主机通过 SSH 隧道或端口转发访问 helper，并让宿主机配置指向转发后的地址；预共享密钥是唯一的认证手段、没有前向保密，不应通过绑定网络接口把它发布出去。
+
+### 验收
+
+`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。运行 `pnpm exec tsx scripts/verify-windows-endpoint.ts --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS` 或 `FAIL`，最后打印 `SUMMARY <passed>/<total> scenarios passed`。
+
+<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+
+<a id="cordis-surface"></a>
+
+## Cordis API
+
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxendpoint--endpointconnection"></a>
+
+### `ctx.endpoint` — `EndpointConnection`
+
+Connection service registered as `ctx.endpoint`.
+
+Providers declare `inject = ['endpoint']`, so the service is ready before they load and is disposed after them; its disposal closes the shared channel, and the remote kill-on-close Job Objects terminate every process tree that channel carried.
+
+```ts cordis-catalog
+/**
+ * The channel providers share: the open one, the one being opened, or a fresh authenticated one.
+ * @returns the session to send primitives over.
+ * @throws EndpointExecutionError when the service was disposed, or EndpointTransportError when the
+ *   secret, deadline, or handshake cannot be used.
+ */
+connect(): Promise<EndpointSessionApi>
+
+/**
+ * Close the shared channel and wait until it is closed.
+ * @returns a promise that settles once the socket closed; idempotent.
+ */
+dispose(): Promise<void>
+```
+
+Source: [`packages/experimental/endpoint/src/index.ts`](../../packages/experimental/endpoint/src/index.ts)
+<!-- END GENERATED cordis-surface -->

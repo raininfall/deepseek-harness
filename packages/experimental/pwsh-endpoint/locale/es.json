@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ejecución remota de PowerShell",
+    "description": "Ejecuta comandos en una máquina Windows mediante el punto de conexión de ejecución."
+  }
+}

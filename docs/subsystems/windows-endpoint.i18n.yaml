@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for windows-endpoint.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/windows-endpoint.md
+/windows-execution-endpoint:
+  en: 3dd9ba47208056e2
+  zh: 9b1ed0a36452496c
+/windows-execution-endpoint/transport-and-trust:
+  en: a9077d281fad170c
+  zh: 6987e5583c515bb3
+/windows-execution-endpoint/frames-and-primitives:
+  en: 228d9e8c73de78e9
+  zh: 15053a7ce3ab0e8a
+/windows-execution-endpoint/shared-connection-and-providers:
+  en: 19e97f89c4288d50
+  zh: d476ba1414406ff3
+/windows-execution-endpoint/filesystem-identity-and-allowed-roots:
+  en: 63466df66efdec49
+  zh: 178fe3239a9233fb
+/windows-execution-endpoint/process-lifetime-and-cancellation:
+  en: 1520e8dea22bf5ad
+  zh: 691e7969aceb9725
+/windows-execution-endpoint/composition-scope:
+  en: 9354130b340a4b5b
+  zh: 704487d417df19b6
+/windows-execution-endpoint/deployment:
+  en: 4fee3b27b9eec393
+  zh: 1b0e13a20e546461
+/windows-execution-endpoint/deployment/on-the-windows-machine:
+  en: b6a1d2d144700a7d
+  zh: 6113bd739eb8ff95
+/windows-execution-endpoint/deployment/on-the-harness-host:
+  en: 5213d3a34343fae4
+  zh: 4a05f4b41e8bf750
+/windows-execution-endpoint/deployment/network-exposure:
+  en: a3a7fc57c62aae9a
+  zh: 908b1a0a4743c1b9
+/windows-execution-endpoint/deployment/acceptance:
+  en: a44788a2c4778c5d
+  zh: 2ace865168b55594

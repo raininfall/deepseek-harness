@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ejecución remota de subprocesos",
+    "description": "Ejecutar procesos por lotes en una máquina Windows a través del extremo de ejecución."
+  }
+}

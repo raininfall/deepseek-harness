@@ -25,7 +25,7 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-从本包导入 `spawnRipgrep`，传入组合的子进程服务与显式的 `SubprocessSpawnSpec`；其中 `argv` 只包含 rg 参数。返回的 handle 按请求提供已收集输出或管道流。stdout 为管道时，`readRipgrepLines` 逐条提供以换行或 NUL 分隔的 UTF-8 记录；回调返回 false 会终止 rg，并抑制剩余记录。该函数等待 stdout、进程结果与托管进程范围全部结束后返回。回调、流或提供方失败会在清理后拒绝。调用方按自身 signal 解释退出码与取消。
+从本包导入 `spawnRipgrep`，传入组合的子进程服务与显式的 `SubprocessSpawnSpec`；其中 `argv` 只包含 rg 参数。第三个参数指定要运行的替代可执行文件，例如 subprocess provider 在其自身执行世界中解析出的路径，而非打包的二进制。返回的 handle 按请求提供已收集输出或管道流。stdout 为管道时，`readRipgrepLines` 逐条提供以换行或 NUL 分隔的 UTF-8 记录；回调返回 false 会终止 rg，并抑制剩余记录。该函数等待 stdout、进程结果与托管进程范围全部结束后返回。回调、流或提供方失败会在清理后拒绝。调用方按自身 signal 解释退出码与取消。
 
 只需要可执行文件路径的消费方可以独立使用 `resolveRgPath`。解析与启动失败会拒绝调用，不阻止导入本包。本库是依赖，不是 profile 插件。
 

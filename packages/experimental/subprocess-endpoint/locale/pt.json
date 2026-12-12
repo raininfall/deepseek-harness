@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Execução remota de subprocessos",
+    "description": "Executar processos em lote em uma máquina Windows pelo endpoint de execução."
+  }
+}

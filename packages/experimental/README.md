@@ -48,6 +48,12 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`badge-skill-bundle`](badge-skill-bundle/README.md) | Optional powered-by-dsh badge skill | — |
 | [`session-titles-bundle`](session-titles-bundle/README.md) | Optional titles following human prompts in a conversation | — |
 | [`hook-protocol`](hook-protocol/README.md) | Hook bridge wire types and durable events | — |
+| [`windows-endpoint`](windows-endpoint/README.md) | Wire frames, PSK-authenticated TLS channel, host-side session, and helper execution primitives of the Windows execution endpoint | — |
+| [`endpoint`](endpoint/README.md) | Shared authenticated connection to one Windows execution endpoint | `ctx.endpoint` |
+| [`pwsh-endpoint`](pwsh-endpoint/README.md) | PowerShell executor for a Windows machine over the Windows execution endpoint | `ctx.shell` |
+| [`fs-endpoint`](fs-endpoint/README.md) | Filesystem provider for a Windows machine over the Windows execution endpoint, fenced by provider-side allowed roots | `ctx.fs` |
+| [`subprocess-endpoint`](subprocess-endpoint/README.md) | Batch-process provider for a Windows machine over the Windows execution endpoint, with executable lookup on that machine | `ctx.subprocess` |
+| [`endpoint-helper`](endpoint-helper/README.md) | Deployable Windows helper process: secret generation with a restricted ACL, the PSK listener, and the filesystem request family | — |
 | [`hooks-claude-code`](hooks-claude-code/README.md) | Claude Code hook bridge | — |
 | [`hooks-codex`](hooks-codex/README.md) | Codex hook bridge | — |
 | [`webhook`](webhook/README.md) | Authenticated delivery dispatch and Workspace Session creation | `ctx.webhookRuntime` |

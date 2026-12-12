@@ -301,6 +301,8 @@ flowchart TD
     pkg_cua_mcp["cua-mcp"]
     pkg_cua_windows["cua-windows"]
     pkg_deepseek_chat_import["deepseek-chat-import"]
+    pkg_endpoint["endpoint"]
+    pkg_endpoint_helper["endpoint-helper"]
     pkg_environment["environment"]
     pkg_environment_local["environment-local"]
     pkg_environment_ssh["environment-ssh"]
@@ -347,6 +349,7 @@ flowchart TD
     pkg_experimental_worktree["experimental-worktree"]
     pkg_forge_gitlab["forge-gitlab"]
     pkg_frame_forwarding["frame-forwarding"]
+    pkg_fs_endpoint["fs-endpoint"]
     pkg_hook_protocol["hook-protocol"]
     pkg_hooks_claude_code["hooks-claude-code"]
     pkg_hooks_codex["hooks-codex"]
@@ -359,6 +362,7 @@ flowchart TD
     pkg_im_telegram_store["im-telegram-store"]
     pkg_llm_mock["llm-mock"]
     pkg_office_frame_forwarding_bundle["office-frame-forwarding-bundle"]
+    pkg_pwsh_endpoint["pwsh-endpoint"]
     pkg_read_aloud["read-aloud"]
     pkg_read_aloud_bundle["read-aloud-bundle"]
     pkg_sandbox_policy_git["sandbox-policy-git"]
@@ -366,6 +370,7 @@ flowchart TD
     pkg_session_title_all_prompts_llm["session-title-all-prompts-llm"]
     pkg_skill_badge["skill-badge"]
     pkg_speech_to_text_deepseek["speech-to-text-deepseek"]
+    pkg_subprocess_endpoint["subprocess-endpoint"]
     pkg_terminal_panel["terminal-panel"]
     pkg_text_to_speech["text-to-speech"]
     pkg_text_to_speech_deepseek["text-to-speech-deepseek"]
@@ -376,6 +381,7 @@ flowchart TD
     pkg_tool_terminal["tool-terminal"]
     pkg_webhook["webhook"]
     pkg_webhook_github["webhook-github"]
+    pkg_windows_endpoint["windows-endpoint"]
   end
   subgraph group_extensions["packages/extensions"]
     pkg_client_ui_cordis["client-ui-cordis"]
@@ -565,6 +571,8 @@ flowchart TD
   pkg_client_connection --> pkg_scope
   pkg_credentials --> pkg_launch_environment
   pkg_client_ui_environment --> pkg_error
+  pkg_endpoint --> pkg_timeout
+  pkg_endpoint --> pkg_windows_endpoint
   pkg_experimental_computer_use_cua_driver_mcp --> pkg_computer_use
   pkg_host_directory_picker_auto --> pkg_host_webserver
   pkg_anonymous_user_id --> pkg_brand
@@ -636,6 +644,11 @@ flowchart TD
   pkg_environment_ssh --> pkg_llm
   pkg_environment_ssh --> pkg_subprocess
   pkg_skill_badge --> pkg_skill
+  pkg_subprocess_endpoint --> pkg_endpoint
+  pkg_subprocess_endpoint --> pkg_subprocess
+  pkg_subprocess_endpoint --> pkg_subprocess_local
+  pkg_subprocess_endpoint --> pkg_timeout
+  pkg_subprocess_endpoint --> pkg_windows_endpoint
   pkg_sandbox --> pkg_error
   pkg_sandbox --> pkg_llm
   pkg_sandbox --> pkg_session
@@ -800,6 +813,18 @@ flowchart TD
   pkg_cli_account --> pkg_system_prompt
   pkg_deliverable_file_references --> pkg_system_prompt
   pkg_experimental_client_ui_cot_translation --> pkg_experimental_translator
+  pkg_fs_endpoint --> pkg_endpoint
+  pkg_fs_endpoint --> pkg_fs
+  pkg_fs_endpoint --> pkg_fs_local
+  pkg_fs_endpoint --> pkg_windows_endpoint
+  pkg_pwsh_endpoint --> pkg_endpoint
+  pkg_pwsh_endpoint --> pkg_error
+  pkg_pwsh_endpoint --> pkg_pwsh_local
+  pkg_pwsh_endpoint --> pkg_shell
+  pkg_pwsh_endpoint --> pkg_subprocess
+  pkg_pwsh_endpoint --> pkg_subprocess_local
+  pkg_pwsh_endpoint --> pkg_timeout
+  pkg_pwsh_endpoint --> pkg_windows_endpoint
   pkg_persona --> pkg_system_prompt
   pkg_llm_deepseek_account --> pkg_agent
   pkg_llm_deepseek_account --> pkg_deepseek_account
@@ -1916,6 +1941,7 @@ flowchart TD
 | [`client-ui-office-frame-forwarding`](../packages/experimental/client-ui-office-frame-forwarding) | `experimental` | — |
 | [`client-ui-read-aloud`](../packages/experimental/client-ui-read-aloud) | `experimental` | — |
 | [`cua-bundle`](../packages/experimental/cua-bundle) | `experimental` | — |
+| [`endpoint-helper`](../packages/experimental/endpoint-helper) | `experimental` | — |
 | [`experimental-badge-skill-bundle`](../packages/experimental/badge-skill-bundle) | `experimental` | — |
 | [`experimental-client-ui-claude-code-mods`](../packages/experimental/client-ui-claude-code-mods) | `experimental` | — |
 | [`experimental-client-ui-stats`](../packages/experimental/client-ui-stats) | `experimental` | — |
@@ -1939,6 +1965,7 @@ flowchart TD
 | [`office-frame-forwarding-bundle`](../packages/experimental/office-frame-forwarding-bundle) | `experimental` | — |
 | [`read-aloud-bundle`](../packages/experimental/read-aloud-bundle) | `experimental` | — |
 | [`session-auto-resume`](../packages/experimental/session-auto-resume) | `experimental` | — |
+| [`windows-endpoint`](../packages/experimental/windows-endpoint) | `experimental` | — |
 | [`client-ui-cordis`](../packages/extensions/ui-cordis) | `extensions` | — |
 | [`cordis-client-runner`](../packages/extensions/cordis-client-runner) | `extensions` | — |
 | [`host-directory-picker`](../packages/host/directory-picker) | `host` | — |
@@ -1969,6 +1996,7 @@ flowchart TD
 | [`client-connection`](../packages/client/connection) | `client` | [`scope`](../packages/core/scope) |
 | [`credentials`](../packages/credentials/credentials) | `credentials` | [`launch-environment`](../packages/util/launch-environment) |
 | [`client-ui-environment`](../packages/experimental/client-ui-environment) | `experimental` | [`error`](../packages/util/error) |
+| [`endpoint`](../packages/experimental/endpoint) | `experimental` | [`timeout`](../packages/util/timeout), [`windows-endpoint`](../packages/experimental/windows-endpoint) |
 | [`experimental-computer-use-cua-driver-mcp`](../packages/experimental/computer-use-cua-driver-mcp) | `experimental` | [`computer-use`](../packages/computer-use/computer-use) |
 | [`host-directory-picker-auto`](../packages/host/directory-picker-auto) | `host` | [`host-webserver`](../packages/host/webserver) |
 | [`anonymous-user-id`](../packages/identity/anonymous-user-id) | `identity` | [`brand`](../packages/util/brand), [`home-paths`](../packages/util/home-paths) |
@@ -2010,6 +2038,7 @@ flowchart TD
 | [`environment-local`](../packages/experimental/environment-local) | `experimental` | [`environment`](../packages/experimental/environment), [`subprocess`](../packages/subprocess/subprocess) |
 | [`environment-ssh`](../packages/experimental/environment-ssh) | `experimental` | [`environment`](../packages/experimental/environment), [`llm`](../packages/llm/llm), [`subprocess`](../packages/subprocess/subprocess) |
 | [`skill-badge`](../packages/experimental/skill-badge) | `experimental` | [`skill`](../packages/skill/skill) |
+| [`subprocess-endpoint`](../packages/experimental/subprocess-endpoint) | `experimental` | [`endpoint`](../packages/experimental/endpoint), [`subprocess`](../packages/subprocess/subprocess), [`subprocess-local`](../packages/subprocess/subprocess-local), [`timeout`](../packages/util/timeout), [`windows-endpoint`](../packages/experimental/windows-endpoint) |
 | [`sandbox`](../packages/sandbox/sandbox) | `sandbox` | [`error`](../packages/util/error), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
 | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl) | `sandbox` | [`skill`](../packages/skill/skill), [`subprocess`](../packages/subprocess/subprocess) |
 | [`session-log-deepseek`](../packages/session/session-log-deepseek) | `session` | [`deepseek-llm-api-extensions`](../packages/llm/deepseek-llm-api-extensions), [`session`](../packages/core/session) |
@@ -2064,6 +2093,8 @@ flowchart TD
 | [`cli-account`](../packages/connector/cli-account) | `connector` | [`subprocess`](../packages/subprocess/subprocess), [`system-prompt`](../packages/core/system-prompt) |
 | [`deliverable-file-references`](../packages/deliverables/deliverable-file-references) | `deliverables` | [`system-prompt`](../packages/core/system-prompt) |
 | [`experimental-client-ui-cot-translation`](../packages/experimental/client-ui-cot-translation) | `experimental` | [`experimental-translator`](../packages/experimental/translator) |
+| [`fs-endpoint`](../packages/experimental/fs-endpoint) | `experimental` | [`endpoint`](../packages/experimental/endpoint), [`fs`](../packages/fs/fs), [`fs-local`](../packages/fs/fs-local), [`windows-endpoint`](../packages/experimental/windows-endpoint) |
+| [`pwsh-endpoint`](../packages/experimental/pwsh-endpoint) | `experimental` | [`endpoint`](../packages/experimental/endpoint), [`error`](../packages/util/error), [`pwsh-local`](../packages/shell/pwsh-local), [`shell`](../packages/shell/shell), [`subprocess`](../packages/subprocess/subprocess), [`subprocess-local`](../packages/subprocess/subprocess-local), [`timeout`](../packages/util/timeout), [`windows-endpoint`](../packages/experimental/windows-endpoint) |
 | [`persona`](../packages/preset/persona) | `preset` | [`system-prompt`](../packages/core/system-prompt) |
 | [`llm-deepseek-account`](../packages/llm/llm-deepseek-account) | `llm` | [`agent`](../packages/core/agent), [`deepseek-account`](../packages/account/deepseek-account), [`deepseek-auth`](../packages/account/deepseek-auth), [`launch-environment`](../packages/util/launch-environment), [`llm`](../packages/llm/llm), [`llm-deepseek`](../packages/llm/llm-deepseek) |
 | [`llm-retry`](../packages/llm/llm-retry) | `llm` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`timeout`](../packages/util/timeout) |

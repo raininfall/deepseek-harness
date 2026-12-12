@@ -1275,6 +1275,28 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-endpoint -->
+<a id="deepseek-aidsh-endpoint"></a>
+
+## `@deepseek-ai/dsh-endpoint`
+
+- `source`: [`packages/experimental/endpoint/src/index.ts:26`](../packages/experimental/endpoint/src/index.ts)
+
+```ts config-catalog
+/** Deployment-owned endpoint peer identity; no model argument selects these values. */
+export interface Config {
+  /** Host or address the Windows helper listens on. */
+  host: string
+  /** TCP port the Windows helper listens on. */
+  port: number
+  /** 256-bit pre-shared key as 64 hexadecimal characters; a different secret fails the TLS handshake. */
+  secret: string
+  /** Deadline for the TLS handshake, in milliseconds; it bounds no work after the handshake. */
+  connectTimeoutMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-endpoint -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment -->
 <a id="deepseek-aidsh-environment"></a>
 
@@ -2146,6 +2168,31 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-frame-forwarding -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-fs-endpoint -->
+<a id="deepseek-aidsh-fs-endpoint"></a>
+
+## `@deepseek-ai/dsh-fs-endpoint`
+
+- `inject`: `endpoint`
+- `source`: [`packages/experimental/fs-endpoint/src/index.ts:95`](../packages/experimental/fs-endpoint/src/index.ts)
+
+```ts config-catalog
+/** Deployment geometry for one endpoint filesystem. */
+export interface Config {
+  /**
+   * Absolute Windows directories this provider may expose. A resolved target must be one of them or
+   * descend from one; everything else is denied before any remote operation runs.
+   */
+  allowedRoots: string[]
+  /**
+   * Default directory relative paths resolve against. Defaults to the first allowed root, and must
+   * itself stay under an allowed root.
+   */
+  cwd?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-fs-endpoint -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-fs-local -->
 <a id="deepseek-aidsh-fs-local"></a>
@@ -3764,6 +3811,39 @@ export type LaunchConfig = {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-ptc-runtime-node -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-pwsh-endpoint -->
+<a id="deepseek-aidsh-pwsh-endpoint"></a>
+
+## `@deepseek-ai/dsh-pwsh-endpoint`
+
+- `inject`: `endpoint`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/pwsh-endpoint/src/index.ts:49`](../packages/experimental/pwsh-endpoint/src/index.ts)
+
+```ts config-catalog
+/** Validated plugin configuration with live command budgets. */
+export interface Config {
+  /** Default working directory on the Windows machine (default: the harness process directory). */
+  cwd: Volatile<string | undefined>
+  /** Default foreground timeout in milliseconds. */
+  timeoutMs: Volatile<number>
+  /** Upper bound for per-call timeout overrides. */
+  maxTimeoutMs: Volatile<number>
+  /** Per-stream in-memory output cap; overflow spills to a temp file on the host. */
+  maxOutputBytes: Volatile<number>
+  /** Per-stream spill-file cap; larger streams retain only their in-memory tail. */
+  maxSpillBytes: Volatile<number>
+  /** Bound on draining output the helper still buffers after the process settles; at most `MAX_TIMER_DELAY_MS`. */
+  graceMs: Volatile<number>
+  /**
+   * PowerShell executable on the Windows machine. Omitted runs `pwsh` from that machine's PATH; the
+   * host never probes the remote filesystem.
+   */
+  pwshPath: Volatile<string | undefined>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-pwsh-endpoint -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-pwsh-local -->
 <a id="deepseek-aidsh-pwsh-local"></a>
 
@@ -4939,6 +5019,24 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-spawn-in-process -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-subprocess-endpoint -->
+<a id="deepseek-aidsh-subprocess-endpoint"></a>
+
+## `@deepseek-ai/dsh-subprocess-endpoint`
+
+- `inject`: `endpoint`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/subprocess-endpoint/src/index.ts:57`](../packages/experimental/subprocess-endpoint/src/index.ts)
+
+```ts config-catalog
+/** Validated plugin configuration. */
+export interface Config {
+  /** Bound on draining output the helper still buffers after a process settles; at most `MAX_TIMER_DELAY_MS`. */
+  graceMs: Volatile<number>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-subprocess-endpoint -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
 <a id="deepseek-aidsh-system-prompt"></a>
 
@@ -5504,6 +5602,12 @@ export interface Config {
    * `@deepseek-ai/dsh-tool-call-timeout-policy` through `exec.signal`.
    */
   timeoutMs?: number
+  /**
+   * Ripgrep executable to run instead of the packaged binary: an absolute path or a bare program
+   * name, resolved in the subprocess provider's execution world. A composition whose provider owns
+   * another machine names ripgrep on that machine.
+   */
+  ripgrepPath?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-fs-search -->
@@ -6532,6 +6636,7 @@ export interface Config {
 | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
 | `@deepseek-ai/dsh-cua-bundle` | — | [`packages/experimental/cua-bundle/src/index.ts`](../packages/experimental/cua-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-deque` | — | [`packages/util/deque/src/index.ts`](../packages/util/deque/src/index.ts) |
+| `@deepseek-ai/dsh-endpoint-helper` | — | [`packages/experimental/endpoint-helper/src/index.ts`](../packages/experimental/endpoint-helper/src/index.ts) |
 | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-browser-use-runtime` | — | [`packages/experimental/browser-use-runtime/src/index.ts`](../packages/experimental/browser-use-runtime/src/index.ts) |
@@ -6601,4 +6706,5 @@ export interface Config {
 | `@deepseek-ai/dsh-util-values` | — | [`packages/util/values/src/index.ts`](../packages/util/values/src/index.ts) |
 | `@deepseek-ai/dsh-util-workspace-path` | — | [`packages/util/workspace-path/src/index.ts`](../packages/util/workspace-path/src/index.ts) |
 | `@deepseek-ai/dsh-win32-process` | — | [`packages/subprocess/win32-process/src/index.ts`](../packages/subprocess/win32-process/src/index.ts) |
+| `@deepseek-ai/dsh-windows-endpoint` | — | [`packages/experimental/windows-endpoint/src/index.ts`](../packages/experimental/windows-endpoint/src/index.ts) |
 <!-- END GENERATED config-catalog:library -->

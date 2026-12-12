@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Connexion de point de terminaison",
+    "description": "Partagez une connexion authentifiée entre tous les fournisseurs d’un point d’exécution Windows."
+  }
+}

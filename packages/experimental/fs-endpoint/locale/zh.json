@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "远程 Windows 文件",
+    "description": "通过共享执行端点读取、写入、编辑和移动 Windows 机器上的文件。"
+  }
+}

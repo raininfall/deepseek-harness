@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Exécution de sous-processus à distance",
+    "description": "Exécuter des processus par lots sur une machine Windows via le point de terminaison d'exécution."
+  }
+}

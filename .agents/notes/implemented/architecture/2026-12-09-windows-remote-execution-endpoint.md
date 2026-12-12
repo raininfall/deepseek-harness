@@ -1,0 +1,113 @@
+# Agent Note: Windows remote execution endpoint
+
+Status: implemented
+
+English | [中文](2026-12-09-windows-remote-execution-endpoint.zh.md)
+
+## Problem
+
+The [POSIX SSH providers](2026-09-11-posix-ssh-runtime.md) connect the Harness to a remote POSIX helper, but their deployment requires both endpoints to be Linux or macOS and their packaging adds no Windows support. An agent whose files and processes live on a Windows machine cannot reach them without moving the whole Harness there. The seams those providers realize — `ctx.fs`, `ctx.subprocess`, and `ctx.shell` — are transport-agnostic and already move Bash, PTY, and LSP together; only the transport is POSIX-bound.
+
+## Decision
+
+A Windows execution endpoint provides the same seams from a sibling provider family. A long-lived Node helper runs on the Windows machine and speaks one transport-agnostic execution-primitive protocol over a single TLS socket; the Harness keeps model transport, Session storage, and the model-facing tools. This extends the POSIX realization rather than superseding it: it reuses the seam but not the OpenSSH transport.
+
+### Where this sits in the harness
+
+The seams already separate execution from the agent: `ctx.fs`, `ctx.subprocess`, and `ctx.shell` are transport-agnostic service contracts, and [`dsh-ssh`](../../../../packages/ssh/ssh/README.md) realizes them over OpenSSH so the host runs the model, the Session log, and the model-facing tools while a POSIX helper supplies files and processes. Filesystem and subprocess providers share one execution world, so pointing them at a remote sandbox moves Bash, PTY, and LSP with them without a provider fork. Only the transport is POSIX-bound, which is where this endpoint enters.
+
+Four layers make the boundary explicit. The model-facing tools (`bash`, `pwsh`, `grep`, the file tools) have schemas fixed by the tool layer and independent of the machine; the seams are the transport-agnostic contracts; the execution-primitive protocol is what actually crosses the wire; and the transport is the TLS channel. This endpoint replaces the transport and the primitive protocol, and leaves the seam contracts and tool schemas alone. The one exception is that the `pwsh` tool resolves a relative `workdir` with the Session directory's dialect, which the Windows semantics section explains.
+
+That framing corrected an earlier two-part plan — "communication" plus "unified tool call" — in four ways. Tool calls stay off the wire: a tool call is an in-process contract between the loop and a tool implementation, its schema must stay stable and identical for local and remote runs, and serializing it would freeze the model schema into the wire protocol. Operating-system differences are erased by selecting an executor (`bash -c` on POSIX, `pwsh -Command` on Windows), not by emulating one shell on the other. A unified `grep`/ripgrep surface is one tool's implementation detail, not a protocol layer. The remaining gap was the transport, which is what this decision fills.
+
+### Scope decisions
+
+**Transport: a long-lived Node helper over TLS-over-TCP, not Windows OpenSSH.** OpenSSH would carry authentication for free, but the POSIX helper's Unix-socket forwarding plus per-stream TLS has no Windows equivalent, and a plain TLS listener is simpler to provision. The host platform is irrelevant to the helper.
+
+**Executor: pwsh.** The host composes `pwsh -NoLogo -NoProfile -NonInteractive -Command "<cmd>"` — the analogue of `bash-local` composing `bash -c` — and sends the finished command line. The helper splits that line with the rules `CommandLineToArgvW` applies before starting the executable: Node's Windows spawn appends the executable token unquoted, so a program path containing spaces cannot be passed through verbatim. Quoting stays host-owned because the same argument vector reaches the child. `cmd` is deferred.
+
+**Confinement deferred.** No sandbox primitive exists on the wire: Windows has no bwrap, and real confinement is the [Windows ACL restricted-token sandbox](../feature/2026-08-08-windows-acl-restricted-token-sandbox.md) applied on the remote box. The endpoint runs as the connecting user's token; the filesystem provider fences model-supplied paths with deployment-owned allowed roots. `confine` becomes a later wire primitive that reuses that sandbox.
+
+**Authentication: PSK over `node:tls` `pskCallback`.** The helper generates a 256-bit secret on first run and writes it to a private, ACL-tightened file; the user carries it in a host config field, mirroring the POSIX helper's deployment-owned `helperHash`. A mismatch fails the TLS handshake with no unauthenticated fallback. This reuses the [SSH stream-security options](../../../../packages/ssh/ssh/src/stream-security.ts) already proven in-repo.
+
+### Wire protocol
+
+One TLS connection carries length-prefixed typed frames:
+
+```text
+[type:1B][len:4B BE][body: len bytes]
+```
+
+| type | body |
+|---|---|
+| `0 request` / `1 response` | JSON control frames, at most 16 MiB; filesystem primitive payloads travel here too |
+| `2 stream` | binary `[handle:4B][stream:1B][flags:1B][payload]`; stream `1` = stdout, `2` = stderr, flags bit0 = eof, payload at most 1 MiB |
+| `3 exit` | JSON `{ handle, code?, signal?, timedOut?, aborted? }` |
+
+Three process primitives plus one event:
+
+- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` or error. `stdin` is written once and closed, matching the seam's [no interactive-input vocabulary](../../../../packages/shell/shell/README.md#known-limitations-and-deferred-work); there is no separate `write-stdin` primitive. The process joins a kill-on-close job object, so transport loss or `kill` terminates the whole tree. An `env` entry with a `null` value removes the inherited name — case-insensitively on Windows — so the seam's environment-tombstone contract holds on the wire instead of being dropped by JSON serialization.
+- `read-stream` `{ handle, stream: 1|2, maxBytes }` → stream frames ending in eof. Pull model: the helper pumps each OS pipe into a bounded per-stream buffer — one reader per stream, so neither can deadlock the other — and `read-stream` pulls from the buffer, freeing capacity.
+- `kill` `{ handle }` → ack; the helper then emits `exit`.
+
+A `ctx.endpoint` service owns the one authenticated channel. The PowerShell executor, the filesystem provider, and the subprocess provider share it instead of opening their own, and a channel that ends is replaced for later work.
+
+Extensions carry the remaining request families on the same channel, dispatched through the helper's extension point. `fs.resolve`, `fs.lstat`, `fs.stat`, `fs.list`, `fs.readText`, `fs.readBytes`, `fs.readRange`, `fs.streamOpen`/`fs.streamNext`/`fs.streamClose`, `fs.write`, `fs.writeBytes`, `fs.edit`, `fs.patch`, `fs.delete`, and `fs.move` are one; text and byte payloads travel as base64, and whole-text reads are pulled one chunk at a time. The helper runs the repository's local filesystem provider, so publication, version guards, and text rules match a local run. A deployment names allowed roots; the provider resolves a canonical target on the machine that owns the file and denies a target outside every root with `FS_SANDBOX_DENIED` before and during each operation.
+
+The second family serves the process seam's remaining facts: `subprocess.resolve-executable` looks a bare name up through the helper's `PATH` and `PATHEXT` and verifies an absolute path is an executable file, and `subprocess.environment` reports that execution world's platform and default shell. [`dsh-subprocess-endpoint`](../../../../packages/experimental/subprocess-endpoint/README.md) provides `ctx.subprocess` for batch processes over them, so a consumer that spawns through the seam runs beside the files it reads. [`dsh-tool-fs-search`](../../../../packages/fs/tool-fs-search/README.md) reaches the remote machine's ripgrep through its `ripgrepPath` configuration, because the packaged binary's path belongs to the harness host.
+
+Invariants: transport loss means process death (kill-on-close job, no reconnect, no replay); `exit` is a result, never a response error; the deadline is armed host-side; one context has one shared channel; allowed roots are enforced by the provider, not the helper.
+
+### Handle lifecycle
+
+`execute(spec)` resolves the command line and validates cwd as preparation — failure rejects before publication — publishes the handle, then sends `spawn` asynchronously. A `spawn` error settles the handle `killed` with a "spawn failed" note on stderr rather than rejecting; a deadline that fires before the spawn round-trip returns settles `timedOut`.
+
+`result()` drains both streams through `read-stream` to eof, spilling past budget; `exit` classifies the outcome as code / timedOut / aborted. `readOutput()` is one `read-stream` pull — a consuming, non-repeating cursor. `kill()` sends `kill`. `done` settles on `exit` and never rejects; provider rejection or connection loss settles `killed` with a stage-neutral stderr note.
+
+The subprocess provider has the mirrored shape the seam defines: `spawn` publishes a handle, collected streams drain into bounded collectors, a piped stream is pulled by its consumer, and a connection that ends before the exit rejects `done` with the provider's closed-channel failure because the range is no longer observable.
+
+### Windows semantics the endpoint normalizes
+
+Two facts surfaced while implementing it. A Microsoft Store (MSIX) PowerShell 7 runs under the app model's own breakaway Job, so its children leave the endpoint's kill-on-close Job and a handle kill ends only `pwsh` itself, while an MSI/WinGet install or Windows PowerShell 5.1 contains the whole tree. Node's Windows spawn cannot reproduce a command line whose executable path contains spaces, so the helper rounds the host's quoting through the platform tokenizer.
+
+The Session's working directory is the remote workspace path, so a host accepts an absolute path in either spelling wherever a Session directory is validated or compared: the session header, the working-directory service, the persistence readers, and the sandbox policy. Consumers that join host paths onto that directory — the agent-instruction loader's `.git` walk and project-skill discovery — are not remote-aware, and a deployment leaves those rows unmounted; `permission-presets` likewise refuses a shell provider without a `sandboxMode`, so a deployment omitting confinement omits that row.
+
+The `pwsh` model tool resolves a relative `workdir` with the path dialect of the Session's directory rather than the host's: a Windows session directory (a remote workspace) resolves with Windows rules on any host, and an absolute path under either dialect passes through untouched. Without that, a POSIX host turned `C:\work` into a relative join and a Windows session's `sub` into a host-separator path.
+
+## Alternatives considered
+
+**Windows OpenSSH as the transport.** Windows ships an OpenSSH server, but the POSIX helper's socket forwarding and per-stream TLS-PSK do not port to it, so it would still need a new application protocol over a single channel. A TLS listener keeps one transport-agnostic protocol instead of two OpenSSH-specific ones.
+
+**mTLS with client and server certificates.** It separates server from client identity, supports expiry and per-host audit, and has forward secrecy, but its provisioning — generating certificates, a shared CA, distribution, and renewal — outweighs a deployment with one host and one helper. PSK is the same `pskCallback` mechanism the SSH streams already use; a second host, per-host audit, or rotation requirement is the trigger to upgrade.
+
+**Push stream frames.** The helper streaming stdout/stderr as they arrive matches the seam's spill-file idea, but it needs host-side buffering and flow control. Pull gives natural backpressure and maps directly onto the consuming `readOutput()` cursor; the helper's per-stream buffers remove the deadlock risk.
+
+**A separate `write-stdin` primitive.** The seam writes stdin once at spawn and closes it, with no channel to feed a running task. A runtime `write-stdin` op has no current consumer and belongs with a future PTY/terminal endpoint, not this one.
+
+**Emulate a unified bash or grep surface.** Rejected: the seam already erases OS differences by selecting an executor (`bash` on POSIX, `pwsh` on Windows), not by emulating one, and `rg`-with-`grep`-fallback is a single tool's detail, not a protocol layer.
+
+## Consequences
+
+PSK is symmetric and static: one secret authenticates both directions, has no forward secrecy, and supports a single authorized host with manual rotation. That is the accepted trade-off for a single-host deployment; a second host, per-host audit, or rotation requirement triggers the mTLS upgrade.
+
+Confinement is deferred: allowed roots fence model-supplied filesystem paths, and a command the shell executor runs can still reach whatever the connecting user can reach.
+
+The channel carries batch standard input only. A `'pipe'` stdin, a separate `control` channel, and `spawnTerminal` are refused with typed failures, so an interactive protocol fails loudly instead of blocking on a channel nobody can feed.
+
+A connection is single-use: it settles every process it carried and the next operation opens a new one. Nothing is replayed, because a repeated `spawn` would run the command twice.
+
+`glob` and `grep` keep working through the existing `tool-fs-search` tool definitions; only the executable they resolve changes. Migrating a deployment from `subprocess-local` to `subprocess-endpoint` needs a `ripgrepPath` naming ripgrep on the Windows machine, or searches fail as `SEARCH_FAILED` before spawning anything.
+
+## Verification
+
+[`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) boots a real composition on the harness host and drives the model-facing tools and the subprocess seam against the Windows machine. On N403060 (Windows 11 Enterprise, Node 26.13.0, PowerShell 7.7.0) it passes 12/12: directory listing, read, write, command output, exit code, allowed-root denial, a spawned `where.exe` whose output is collected, `resolveExecutable('where.exe')` answering with the remote path, the PSK mismatch failing the handshake, and the `pwsh` and filesystem definitions remaining byte-identical between the endpoint and local compositions. Evidence is under `build/live-evidence/windows-endpoint-helper/`.
+
+The unit suites pin the parts a live run cannot reach on a POSIX host: frame encoding, session routing, command-line splitting and quoting round trips, helper child-environment merging (including removal markers), the subprocess provider's stdio dispositions, termination, cancellation, connection loss, and the helper-side executable lookup.
+
+A whole agent loop runs against the remote machine over the same wire. A headless profile with the endpoint providers, the Windows session workspace as the working directory, and a `ripgrepPath` on that machine mounted `pwsh`, `write`, `read`, `glob`, and `grep`; the model created `notes/agent-loop.txt`, read it back, listed it with glob, found it with grep, and printed the PowerShell major version, every result carrying a Windows path and `cwd: C:\projects\_tmp_endpoint_accept`. That evidence is under `build/live-evidence/windows-endpoint-helper/` beside the driver's.
+
+The loop composition leaves out three rows a remote workspace cannot use yet: `permission-presets` (it refuses a shell provider without a `sandboxMode`), and the agent-instruction and project-skill loaders (both join host paths onto the Session directory). The driver keeps its own composition for the same reason.
+
+## Deferred work
+
+`cmd` as an executor, a `confine` wire primitive, multi-host authentication (mTLS), reconnect or replay semantics, a runtime standard-input and terminal primitive (which keeps an LSP server and a persistent shell on the host), and Windows service supervision for the helper.

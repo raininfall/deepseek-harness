@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "端点连接",
+    "description": "为 Windows 执行端点的所有 provider 共享一条认证连接。"
+  }
+}

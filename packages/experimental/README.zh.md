@@ -48,6 +48,12 @@ kind: "package-group"
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
 | [`session-titles-bundle`](session-titles-bundle/README.zh.md) | 随对话中人类提示更新的可选标题 | — |
 | [`hook-protocol`](hook-protocol/README.zh.md) | 钩子桥接的通信类型与持久事件 | — |
+| [`windows-endpoint`](windows-endpoint/README.zh.md) | Windows 执行端点的线上帧、PSK 认证 TLS 通道、host 侧会话与 helper 侧执行原语 | — |
+| [`endpoint`](endpoint/README.zh.md) | 一个 Windows 执行端点的共享认证连接 | `ctx.endpoint` |
+| [`pwsh-endpoint`](pwsh-endpoint/README.zh.md) | 通过 Windows 执行端点在一台 Windows 机器上运行 PowerShell 的 executor | `ctx.shell` |
+| [`fs-endpoint`](fs-endpoint/README.zh.md) | 通过 Windows 执行端点访问一台 Windows 机器文件系统的 provider，由 provider 侧 allowed roots 限定范围 | `ctx.fs` |
+| [`subprocess-endpoint`](subprocess-endpoint/README.zh.md) | 通过 Windows 执行端点在 Windows 机器上运行批处理进程的 provider，可执行文件在那台机器上查找 | `ctx.subprocess` |
+| [`endpoint-helper`](endpoint-helper/README.zh.md) | 可部署的 Windows helper 进程：生成受限 ACL 的 secret、PSK 监听器，以及文件系统请求族 | — |
 | [`hooks-claude-code`](hooks-claude-code/README.zh.md) | Claude Code 钩子桥接 | — |
 | [`hooks-codex`](hooks-codex/README.zh.md) | Codex 钩子桥接 | — |
 | [`webhook`](webhook/README.zh.md) | 已认证投递分发与 Workspace Session 创建 | `ctx.webhookRuntime` |

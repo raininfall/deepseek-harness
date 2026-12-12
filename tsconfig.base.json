@@ -535,6 +535,11 @@
       "@deepseek-ai/dsh-ptc-runtime-node/configuration": ["./packages/ptc-runtime/ptc-runtime-node/src/configuration.ts"],
       "@deepseek-ai/dsh-message-feedback/types": ["./packages/feedback/message-feedback/src/types.ts"],
       "@deepseek-ai/dsh-webhook/types": ["./packages/experimental/webhook/src/types.ts"],
+      // The endpoint helper attaches the filesystem family through this helper-side subpath, which
+      // the generated aliases cannot reach because it is not a bare package name.
+      "@deepseek-ai/dsh-fs-endpoint/helper": ["./packages/experimental/fs-endpoint/src/helper.ts"],
+      // The same helper-side subpath for the subprocess facts family.
+      "@deepseek-ai/dsh-subprocess-endpoint/helper": ["./packages/experimental/subprocess-endpoint/src/helper.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
       "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],
@@ -578,6 +583,8 @@
       "@deepseek-ai/dsh-deliverable-file-references": ["./packages/deliverables/deliverable-file-references/src"],
       "@deepseek-ai/dsh-deque": ["./packages/util/deque/src"],
       "@deepseek-ai/dsh-dingtalk": ["./packages/connector/dingtalk/src"],
+      "@deepseek-ai/dsh-endpoint": ["./packages/experimental/endpoint/src"],
+      "@deepseek-ai/dsh-endpoint-helper": ["./packages/experimental/endpoint-helper/src"],
       "@deepseek-ai/dsh-environment": ["./packages/experimental/environment/src"],
       "@deepseek-ai/dsh-environment-local": ["./packages/experimental/environment-local/src"],
       "@deepseek-ai/dsh-environment-ssh": ["./packages/experimental/environment-ssh/src"],
@@ -587,6 +594,7 @@
       "@deepseek-ai/dsh-file-reference": ["./packages/context/file-reference/src"],
       "@deepseek-ai/dsh-file-reference-local": ["./packages/context/file-reference-local/src"],
       "@deepseek-ai/dsh-fs": ["./packages/fs/fs/src"],
+      "@deepseek-ai/dsh-fs-endpoint": ["./packages/experimental/fs-endpoint/src"],
       "@deepseek-ai/dsh-fs-env": ["./packages/fs/fs-env/src"],
       "@deepseek-ai/dsh-fs-local": ["./packages/fs/fs-local/src"],
       "@deepseek-ai/dsh-fs-observation-policy": ["./packages/fs/fs-observation-policy/src"],
@@ -640,6 +648,7 @@
       "@deepseek-ai/dsh-plugin-package-inventory-deepseek": ["./packages/llm/plugin-package-inventory-deepseek/src"],
       "@deepseek-ai/dsh-ptc-runtime": ["./packages/ptc-runtime/ptc-runtime/src"],
       "@deepseek-ai/dsh-ptc-runtime-node": ["./packages/ptc-runtime/ptc-runtime-node/src"],
+      "@deepseek-ai/dsh-pwsh-endpoint": ["./packages/experimental/pwsh-endpoint/src"],
       "@deepseek-ai/dsh-pwsh-sandbox": ["./packages/shell/pwsh-sandbox/src"],
       "@deepseek-ai/dsh-read-aloud": ["./packages/experimental/read-aloud/src"],
       "@deepseek-ai/dsh-read-aloud-bundle": ["./packages/experimental/read-aloud-bundle/src"],
@@ -711,6 +720,7 @@
       "@deepseek-ai/dsh-subagent-fork-in-process": ["./packages/subagent/subagent-fork-in-process/src"],
       "@deepseek-ai/dsh-subagent-spawn-in-process": ["./packages/subagent/subagent-spawn-in-process/src"],
       "@deepseek-ai/dsh-subprocess": ["./packages/subprocess/subprocess/src"],
+      "@deepseek-ai/dsh-subprocess-endpoint": ["./packages/experimental/subprocess-endpoint/src"],
       "@deepseek-ai/dsh-subprocess-local": ["./packages/subprocess/subprocess-local/src"],
       "@deepseek-ai/dsh-subprocess-ssh": ["./packages/ssh/subprocess-ssh/src"],
       "@deepseek-ai/dsh-system-prompt": ["./packages/core/system-prompt/src"],
@@ -766,6 +776,7 @@
       "@deepseek-ai/dsh-webhook-github": ["./packages/experimental/webhook-github/src"],
       "@deepseek-ai/dsh-wecom": ["./packages/connector/wecom/src"],
       "@deepseek-ai/dsh-win32-process": ["./packages/subprocess/win32-process/src"],
+      "@deepseek-ai/dsh-windows-endpoint": ["./packages/experimental/windows-endpoint/src"],
       "@deepseek-ai/dsh-workflow": ["./packages/workflow/workflow/src"],
       "@deepseek-ai/dsh-workflow-ptc": ["./packages/workflow/workflow-ptc/src"],
       "@deepseek-ai/dsh-working-directory": ["./packages/session/working-directory/src"],

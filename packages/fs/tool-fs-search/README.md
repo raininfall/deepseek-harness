@@ -69,6 +69,7 @@ Both tools opt into concurrent scheduling with sibling parallel-safe calls. A se
 | `graceMs` | `3000` | Terminate-escalation grace the subprocess seam grants past `timeoutMs` |
 | `stderrMaxBytes` | `65536` | Diagnostic-tail budget for `rg` stderr |
 | `searchMetaMaxBytes` | `65536` | Max bytes of one search's serialized `presentationMeta`; trailing groups/paths drop past it |
+| `ripgrepPath` | the packaged binary | Ripgrep executable to resolve in the subprocess provider's execution world; set it when that provider owns another machine |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-fs-search) is the exhaustive source for every accepted field and its JSDoc.
 

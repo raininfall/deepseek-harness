@@ -218,6 +218,8 @@ export function interpretRipgrep(
  * @param rawOutputMaxBytes - cap on the complete raw stdout the tool will parse.
  * @param graceMs - the seam's terminate-escalation grace period.
  * @param stderrMaxBytes - cap on the retained stderr diagnostic tail.
+ * @param ripgrepPath - configured ripgrep executable resolved in the subprocess provider's
+ *   execution world; omitted runs the packaged binary.
  * @returns the complete stdout, the zero-result flag, and the resolved workdir.
  */
 export async function runRipgrep(
@@ -228,6 +230,7 @@ export async function runRipgrep(
   rawOutputMaxBytes: number,
   graceMs: number,
   stderrMaxBytes: number,
+  ripgrepPath?: string,
 ): Promise<RipgrepRun> {
   if (exec.signal.aborted) {
     throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
@@ -237,6 +240,11 @@ export async function runRipgrep(
     : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
   let handle: SubprocessHandle
   try {
+    // A configured executable is resolved by the provider, so the same configuration works for a
+    // host path and for an execution world that owns the files.
+    const executable = ripgrepPath === undefined
+      ? undefined
+      : await ctx.subprocess.resolveExecutable(ripgrepPath, undefined, exec.signal)
     handle = await spawnRipgrep(ctx.subprocess, {
       argv,
       cwd: workdir,
@@ -247,7 +255,7 @@ export async function runRipgrep(
       },
       graceMs,
       signal: exec.signal,
-    } satisfies SubprocessSpawnSpec)
+    } satisfies SubprocessSpawnSpec, executable)
   } catch (error: unknown) {
     // Node's spawn() throws synchronously for a NUL in argv, and the local
     // impl can throw synchronously when the signal aborts between the check

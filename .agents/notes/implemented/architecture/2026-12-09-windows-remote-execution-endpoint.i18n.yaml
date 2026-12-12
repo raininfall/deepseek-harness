@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for 2026-12-09-windows-remote-execution-endpoint.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md
+/agent-note-windows-remote-execution-endpoint:
+  en: b766e1e021e4acae
+  zh: b0dac05b9e47825c
+/agent-note-windows-remote-execution-endpoint/problem:
+  en: bc8e53ef9c5c3bf1
+  zh: f5843a51ff7dda06
+/agent-note-windows-remote-execution-endpoint/decision:
+  en: 510e506f45576bdc
+  zh: 2981eec161877d86
+/agent-note-windows-remote-execution-endpoint/decision/where-this-sits-in-the-harness:
+  en: b3d9aa3809ae393a
+  zh: 6b5d76932d73a150
+/agent-note-windows-remote-execution-endpoint/decision/scope-decisions:
+  en: cd9e231c0de120ba
+  zh: 3332353daf4d083b
+/agent-note-windows-remote-execution-endpoint/decision/wire-protocol:
+  en: f807c306aef0445e
+  zh: fecabe8d7e311e80
+/agent-note-windows-remote-execution-endpoint/decision/handle-lifecycle:
+  en: 98781c4866d737fc
+  zh: 08e4feb11be08b7f
+/agent-note-windows-remote-execution-endpoint/decision/windows-semantics-the-endpoint-normalizes:
+  en: d510e36836a88dd3
+  zh: 1f13306802e5e83c
+/agent-note-windows-remote-execution-endpoint/alternatives-considered:
+  en: 8d2a460af48c1fe0
+  zh: 739be447f1844b36
+/agent-note-windows-remote-execution-endpoint/consequences:
+  en: e64a756a4e57b47c
+  zh: 52a1158c9bd93d2d
+/agent-note-windows-remote-execution-endpoint/verification:
+  en: 764e870a1d7c159c
+  zh: c4bc9488b4697bf4
+/agent-note-windows-remote-execution-endpoint/deferred-work:
+  en: c430f1d45def792e
+  zh: e4f3a16ac7d7c7c3

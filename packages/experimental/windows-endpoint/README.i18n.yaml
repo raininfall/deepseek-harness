@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/windows-endpoint/README.md
+/:
+  en: b60bb2c2ccfb8a44
+  zh: 4a1b65424dea3f9f
+/deepseek-ai-dsh-windows-endpoint:
+  en: e48248e90511e517
+  zh: 124998e39f50f7d8
+/deepseek-ai-dsh-windows-endpoint/summary:
+  en: 894854de60734508
+  zh: 3e8b62326562eabd
+/deepseek-ai-dsh-windows-endpoint/table-of-contents:
+  en: 80b31a934611cb4a
+  zh: 05f3f7f9cb2fd881
+/deepseek-ai-dsh-windows-endpoint/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-windows-endpoint/use-this-package/when-to-use-it:
+  en: 3e9c9a3fb347d602
+  zh: 37d59e11f55fa7a8
+/deepseek-ai-dsh-windows-endpoint/use-this-package/entry-point:
+  en: bc037871fd657a41
+  zh: d58a0c88e3ed8270
+/deepseek-ai-dsh-windows-endpoint/use-this-package/primitives:
+  en: 0efb66ba3547bbca
+  zh: 4711a6e0fa886ba3
+/deepseek-ai-dsh-windows-endpoint/understand-the-implementation:
+  en: 3790ed3974c22647
+  zh: 057a4735a27bbfb6
+/deepseek-ai-dsh-windows-endpoint/further-exploration:
+  en: b24f4230b8f52fe0
+  zh: fe2590237f863564
+/deepseek-ai-dsh-windows-endpoint/known-limitations-and-deferred-work:
+  en: 72d56a6f099cb694
+  zh: fb3f848af9e930bb
+/deepseek-ai-dsh-windows-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

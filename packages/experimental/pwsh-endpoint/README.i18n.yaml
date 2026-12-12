@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/pwsh-endpoint/README.md
+/:
+  en: 1d7f6b2d2a95f954
+  zh: e580834ba3a1d5a1
+/deepseek-ai-dsh-pwsh-endpoint:
+  en: f1543595bd2e873d
+  zh: 120449d4b0e2c438
+/deepseek-ai-dsh-pwsh-endpoint/summary:
+  en: 0dcf2179ed365194
+  zh: 8259f34849efc9b1
+/deepseek-ai-dsh-pwsh-endpoint/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 220ada94d2b54858
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package:
+  en: 08401dade41220a2
+  zh: 7ec3fb2d51a98568
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package/when-to-choose-it:
+  en: d0060e65f862b1cd
+  zh: b27719da1f477dc5
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package/minimal-configuration:
+  en: 0a59d40d65e70118
+  zh: 4fa033e835c472a3
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package/running-commands:
+  en: 7242ba22e4a37dcf
+  zh: bfa92a01a7d16116
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package/background-processes:
+  en: dd4edadeca1dfd2b
+  zh: 3195844d0b97aebf
+/deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 7ae097f3abcc5d9c
+/deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/design-concept:
+  en: 7a2275621cc0b0b4
+  zh: cc3be11b6b514f16
+/deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/source-map:
+  en: c96a221370c2220d
+  zh: b253a0040c1a5949
+/deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/main-flow:
+  en: 422952bd36c7f814
+  zh: 2695bcdcdc04ab3a
+/deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/invariants-and-ownership:
+  en: 85aaed999fd5d43a
+  zh: 32dbf6ed434b70de
+/deepseek-ai-dsh-pwsh-endpoint/further-exploration:
+  en: dfac706bf64181ec
+  zh: c52b022adffb136f
+/deepseek-ai-dsh-pwsh-endpoint/model-experience:
+  en: a38d4e28124d00f7
+  zh: 1a8fb890495c8cfd
+/deepseek-ai-dsh-pwsh-endpoint/model-experience/kv-cache-effect:
+  en: 40294c1c31b74824
+  zh: 0524ceeca185336d
+/deepseek-ai-dsh-pwsh-endpoint/known-limitations-and-deferred-work:
+  en: 45b597697da5631b
+  zh: 25170e5a56306608
+/deepseek-ai-dsh-pwsh-endpoint/known-limitations-and-deferred-work/dev-note:
+  en: 6da6f3a51a0ec62a
+  zh: 6ec4006a7bae1ebf

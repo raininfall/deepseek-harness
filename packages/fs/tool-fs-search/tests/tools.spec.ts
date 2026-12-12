@@ -452,6 +452,32 @@ describe('workdir derivation and signal forwarding', () => {
     expect(spec?.graceMs).toBe(5_000)
   })
 
+  it('runs the configured executable the provider resolves instead of the packaged binary', async () => {
+    const { ctx, subprocess } = await setup({ config: { ripgrepPath: 'C:\\tools\\rg.exe' } })
+    const resolved: string[] = []
+    subprocess.resolveExecutable = async (command: string): Promise<string> => {
+      resolved.push(command)
+      return 'C:\\tools\\rg.exe'
+    }
+    subprocess.handler = () => runResult('a.ts\n')
+    await call(ctx, 'glob', { pattern: '*' })
+    expect(resolved).toEqual(['C:\\tools\\rg.exe'])
+    expect(subprocess.spawns[0]?.argv[0]).toBe('C:\\tools\\rg.exe')
+    expect(subprocess.spawns[0]?.argv.slice(1, 3)).toEqual(['--no-config', '--files'])
+  })
+
+  it('fails the search when the configured executable cannot be resolved', async () => {
+    const { ctx, subprocess } = await setup({ config: { ripgrepPath: '/missing/rg' } })
+    subprocess.resolveExecutable = async (): Promise<string> => {
+      throw new Error('not on PATH')
+    }
+    const result = await call(ctx, 'glob', { pattern: '*' })
+    expect(result.isError).toBe(true)
+    expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_FAILED' } })
+    expect(text(result)).toContain('could not start')
+    expect(subprocess.spawns).toHaveLength(0)
+  })
+
   it('defaults the stderr tail budget and grace period when the config omits them', async () => {
     const { ctx, subprocess } = await setup()
     subprocess.handler = () => runResult('', { exitCode: 1 })
