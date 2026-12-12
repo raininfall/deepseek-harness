@@ -20,7 +20,7 @@
  * @module @deepseek-ai/dsh-tool-pwsh
  */
 
-import { isAbsolute, resolve as resolvePath } from 'node:path'
+import { posix, win32 } from 'node:path'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -179,13 +179,26 @@ function pwshDescription(windowsSandbox: boolean): string {
     + 'avoid capturing output.'
 }
 
-/** Resolve a relative per-call override against the Session's current directory. */
+/** A session directory written as a Windows path: a drive-qualified path or a UNC share. */
+const WINDOWS_SESSION_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/
+
+/**
+ * Resolve a per-call `workdir` against the Session's current directory.
+ *
+ * The directory's own spelling picks the path rules, because the executor may own a machine other
+ * than the host's: a Windows session directory resolves with Windows rules on any host, and a
+ * POSIX one keeps the host's rules. An absolute path under either dialect passes through untouched,
+ * so a Windows `workdir` survives a POSIX session and vice versa.
+ * @param modelWorkdir - the call's `workdir`, or undefined to use the Session directory.
+ * @param sessionCwd - the Session's current directory, when it has one.
+ * @returns the workdir to hand the executor.
+ */
 function resolveWorkdir(modelWorkdir: string | undefined, sessionCwd: string | undefined): string | undefined {
   if (modelWorkdir === undefined) return sessionCwd
-  if (sessionCwd !== undefined && !isAbsolute(modelWorkdir)) {
-    return resolvePath(sessionCwd, modelWorkdir)
-  }
-  return modelWorkdir
+  if (sessionCwd === undefined) return modelWorkdir
+  if (win32.isAbsolute(modelWorkdir) || posix.isAbsolute(modelWorkdir)) return modelWorkdir
+  const paths = WINDOWS_SESSION_PATH.test(sessionCwd) ? win32 : posix
+  return paths.resolve(sessionCwd, modelWorkdir)
 }
 
 /** Detach the executor DTO from readonly Service Definition types into plain JSON data. */

@@ -17,7 +17,7 @@ import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'v
 import { Context } from '@deepseek-ai/cordis'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
@@ -460,14 +460,27 @@ describe('execution through the bash seam', () => {
     expect(bash.specs[0]?.workdir).toBe('/sessions/s1')
   })
 
-  it('resolves a relative workdir against the session cwd, absolute ones verbatim', async () => {
+  it('resolves a relative workdir with the session directory dialect, absolute ones verbatim', async () => {
     const { ctx, bash } = await setup()
     bash.handler = () => runResult('ok\n')
-    const agent = await registerFakeAgent(ctx, 'session-cwd', '/sessions/s1')
-    await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: 'sub/dir' }, agent)
-    expect(bash.requests[0]?.workdir).toBe(resolvePath('/sessions/s1', 'sub/dir'))
-    await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: resolvePath('/abs/path') }, agent)
-    expect(bash.requests[1]?.workdir).toBe(resolvePath('/abs/path'))
+    const posixAgent = await registerFakeAgent(ctx, 'session-posix', '/sessions/s1')
+    await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: 'sub/dir' }, posixAgent)
+    expect(bash.requests[0]?.workdir).toBe(posix.resolve('/sessions/s1', 'sub/dir'))
+    // A remote executor can own the workdir, so an absolute Windows path stays verbatim even on a
+    // POSIX session; a POSIX resolution would have joined it as a relative segment.
+    await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: 'C:\\work' }, posixAgent)
+    expect(bash.requests[1]?.workdir).toBe('C:\\work')
+    // A Windows session directory (a remote Windows workspace resolved by its executor) resolves
+    // relative paths with Windows rules on this POSIX host. The session header keeps a host path;
+    // the resolved remote directory comes from the working-directory service.
+    const windowsAgent = await registerFakeAgent(ctx, 'session-windows', '/sessions/s1')
+    const ensure = vi.spyOn(ctx.workingDirectory, 'ensure').mockResolvedValue('C:\\sessions\\s1')
+    try {
+      await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: 'sub' }, windowsAgent)
+    } finally {
+      ensure.mockRestore()
+    }
+    expect(bash.requests[2]?.workdir).toBe(win32.resolve('C:\\sessions\\s1', 'sub'))
   })
 
   it('omits workdir and the session id without an agent, so executor defaulting applies', async () => {
@@ -480,6 +493,10 @@ describe('execution through the bash seam', () => {
     expect(dshEnv?.['DSH_SHELL']).toBe('1')
     expect(dshEnv?.['DSH_HOME']).toEqual(expect.any(String))
     expect(dshEnv).not.toHaveProperty('DSH_SESSION_ID')
+    // Without a session directory there is nothing to resolve against, so the model path passes
+    // through for the executor to resolve in its own world.
+    await call(ctx, 'pwsh', { command: 'Write-Output ok', description: 'ok', workdir: 'sub' })
+    expect(bash.requests[1]?.workdir).toBe('sub')
   })
 
   it('forwards exec.signal into the resolved request', async () => {
@@ -1270,7 +1287,9 @@ describe('resolved launch directory metadata', () => {
     const directory = mkdtempSync(join(tmpdir(), 'dsh-pwsh-cwd-meta-'))
     bash.handler = () => runResult('metadata-ok')
     bash.backgroundHandler = () => fakeProcess('metadata-ok')
-    const current = join(directory, 'current')
+    // A remote executor owns the session directory, so the tool resolves it with Windows rules on
+    // every host; the executor still reports its own directory as the launch metadata.
+    const current = 'C:\\sessions\\current'
     const ensure = vi.spyOn(ctx.workingDirectory, 'ensure').mockResolvedValue(current)
     const resolve = ctx.shell.resolve.bind(ctx.shell)
     const resolving = vi.spyOn(ctx.shell, 'resolve').mockImplementation(request => ({ ...resolve(request), workdir: directory }))
@@ -1286,7 +1305,8 @@ describe('resolved launch directory metadata', () => {
       expect(result.value).toMatchObject({ cwd: directory })
       expect(result.meta).toEqual({ cwd: directory })
       expect(resolving).toHaveBeenCalledOnce()
-      expect(resolving).toHaveBeenCalledWith(expect.objectContaining({ workdir: workdir === undefined ? current : join(current, workdir) }))
+      const expectedWorkdir = workdir === undefined ? current : win32.join(current, workdir)
+      expect(resolving).toHaveBeenCalledWith(expect.objectContaining({ workdir: expectedWorkdir }))
       expect(launch).toHaveBeenCalledWith(expect.objectContaining({ workdir: directory }))
       expect(text(result)).toBe(background ? `started background job ${currentId(ctx, owner)}` : 'metadata-ok')
       if (background) await call(ctx, 'job_output', { job_id: currentId(ctx, owner), wait: true }, owner)
