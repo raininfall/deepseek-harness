@@ -12,6 +12,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 // Empty type imports carry the `connection`, `loader`, and `webServer` Context
 // merges for the reads below.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -42,6 +43,25 @@ export const inject = ['webServer', 'connection', 'loader']
  * config gate cannot see in a yml row: `verify-cordis-config` requires every
  * app composing this chooser to declare both values as dependencies.
  */
+export interface Config {
+  /**
+   * Interaction to serve instead of resolving one from the host facts. A deployment that serves a
+   * remote directory world sets `browse` so its own browse backend is mounted on every host.
+   */
+  kind?: DirectoryPickerBackendKind
+  /**
+   * Cordis entry name mounted for the browse interaction. Absent mounts the built-in browse
+   * backend; a deployment that serves remote roots names the package that routes them.
+   */
+  browseBackend?: string
+}
+
+/** Validated plugin configuration; both fields default to host-fact resolution. */
+export const Config: z<Config> = z.object({
+  kind: z.union([z.const('native'), z.const('browse')]).description('Interaction to serve instead of resolving one from the host facts.'),
+  browseBackend: z.string().description('Cordis entry name mounted for the browse interaction; absent mounts the built-in browse backend.'),
+})
+
 export const BACKEND_PACKAGES: Record<DirectoryPickerBackendKind, string> = {
   native: '@deepseek-ai/dsh-host-directory-picker-native',
   browse: '@deepseek-ai/dsh-host-directory-picker-browse',
@@ -55,9 +75,10 @@ export const BACKEND_PACKAGES: Record<DirectoryPickerBackendKind, string> = {
  * Browser-side surface registration is not tied to this fiber: both surfaces
  * are always registered Factory providers.
  * @param ctx - cordis context carrying the injected services.
+ * @param config - optional interaction and browse-backend overrides.
  */
-export async function apply(ctx: Context): Promise<void> {
-  const backend = resolveDirectoryPickerBackend({
+export async function apply(ctx: Context, config: Config = {}): Promise<void> {
+  const backend = config.kind ?? resolveDirectoryPickerBackend({
     bindHost: ctx.webServer.host,
     allowsRemoteAuthorities: ctx.connection.allowsRemoteAuthorities,
     platform: process.platform,
@@ -77,7 +98,9 @@ export async function apply(ctx: Context): Promise<void> {
   await ctx.effect(async () => {
     // Root-tree create: the Loader root is in-memory (commit() is a no-op), so
     // the mounted backend row can never be persisted back into a config file.
-    const name = BACKEND_PACKAGES[backend]
+    const name = backend === 'browse'
+      ? config.browseBackend ?? BACKEND_PACKAGES.browse
+      : BACKEND_PACKAGES.native
     const id = await ctx.loader.create({ name })
     try {
       const entry = ctx.loader.resolve(id)

@@ -31,9 +31,16 @@ Compose this one row when the same web-app composition must serve hosts that dif
 
 `native` requires every signal that the operator can see the host display and the native backend can serve it: no remote-authority trust (`allowsRemoteAuthorities` is false), a loopback-only bind (read from the injected `webServer`), no SSH launch (the shared [launch-environment](../../util/launch-environment/README.md) predicate checks only inherited non-empty `SSH_CONNECTION`/`SSH_TTY`), and a servable display session — assumed on darwin and win32; on linux, `DISPLAY`/`WAYLAND_DISPLAY` plus a zenity or kdialog binary on `PATH`; never on any other platform. Anything ambiguous resolves to `browse`, which works everywhere. Sampling happens exactly once per activation of the Host face.
 
-### No runtime override
+### Choosing the interaction and the browse backend
 
-The interaction is a launch decision sampled from host facts; there is no Config field or other runtime switch for it. A test or deployment that needs a particular interaction arranges the host facts that select it. Composing a concrete backend row directly is still supported for Host-only consumers of `ctx.directoryPicker`; it brings no browser face, because the picking surfaces are registered only by the static web-app roster. Composing the adaptive row together with a backend row fails loud (duplicate `directoryPicker` service).
+Host facts select the interaction when the row configures no `kind`. A deployment pins `kind` when its facts would resolve differently, and names `browseBackend` to mount its own browse provider — for example one that serves remote roots alongside local directories. Both fields default to the host-fact decision and the built-in browse backend.
+
+| Field | Default | Meaning |
+|---|---:|---|
+| `kind` | host facts | Interaction to serve: `native` or `browse`; omitted resolves from the host |
+| `browseBackend` | built-in browse backend | Cordis entry name mounted for the browse interaction |
+
+Composing a concrete backend row directly is still supported for Host-only consumers of `ctx.directoryPicker`; it brings no browser face, because the picking surfaces are registered only by the static web-app roster. Composing the adaptive row together with a backend row fails loud (duplicate `directoryPicker` service).
 
 ### What the browser does with the decision
 

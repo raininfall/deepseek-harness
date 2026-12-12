@@ -31,9 +31,16 @@ kind: "package-reference"
 
 `native` 要求所有表明操作者能看到 Host 显示器且 native 后端能为其服务的信号：没有远程 authority 信任（`allowsRemoteAuthorities` 为 false）、仅回环绑定（读自注入的 `webServer`）、非 SSH 启动（共享的 [launch-environment](../../util/launch-environment/README.zh.md) 谓词只检查继承来的非空 `SSH_CONNECTION`/`SSH_TTY`），以及可服务的显示会话——在 darwin 与 win32 上默认成立；在 linux 上需要 `DISPLAY`/`WAYLAND_DISPLAY` 且 `PATH` 中有 zenity 或 kdialog；其他平台永不成立。任何含糊情况都归为 `browse`，它在哪里都能工作。每次 Host 面激活恰好采样一次。
 
-### 没有运行期覆盖
+### 选择交互方式与 browse 后端
 
-交互方式是依据 Host 事实采样的启动期决策，没有用于选择它的 Config 字段或其他运行期开关。需要特定交互的测试或部署通过安排相应的 Host 事实来选中它。直接组合具体后端行仍受支持，面向只使用 `ctx.directoryPicker` 的 Host-only 消费者；它不带来浏览器面，因为拾取 surface 只由静态 web-app 名册注册。同时组合自适应行与后端行会立刻报错（`directoryPicker` 服务重复）。
+本行未配置 `kind` 时由 Host 事实选择交互方式。部署在其事实会得出另一选择时固定 `kind`，并用 `browseBackend` 挂载自己的 browse provider——例如同时服务远端根与本地目录的 provider。两个字段的默认值分别是 Host 事实决策与内置 browse 后端。
+
+| 字段 | 默认值 | 含义 |
+|---|---:|---|
+| `kind` | Host 事实 | 要提供的交互：`native` 或 `browse`；省略时由 Host 解析 |
+| `browseBackend` | 内置 browse 后端 | browse 交互挂载的 Cordis 入口名 |
+
+直接组合具体后端行仍受支持，面向只使用 `ctx.directoryPicker` 的 Host-only 消费者；它不带来浏览器面，因为拾取 surface 只由静态 web-app 名册注册。同时组合自适应行与后端行会立刻报错（`directoryPicker` 服务重复）。
 
 ### 浏览器如何使用这一决定
 

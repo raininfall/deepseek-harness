@@ -94,7 +94,12 @@ afterEach(async () => {
  */
 async function loadComposition(
   bindHost: string,
-  options: { launchEnvironment?: LaunchEnvironmentSnapshot; remoteAuthorities?: boolean; tolerateLoadFailure?: boolean } = {},
+  options: {
+    launchEnvironment?: LaunchEnvironmentSnapshot
+    remoteAuthorities?: boolean
+    tolerateLoadFailure?: boolean
+    autoConfig?: string
+  } = {},
 ): Promise<{ ctx: Context; configPath: string }> {
   root = await mkdtemp(join(tmpdir(), 'dsh-directory-picker-auto-'))
   const configPath = join(root, 'cordis.yml')
@@ -104,6 +109,7 @@ async function loadComposition(
     `    host: '${bindHost}'`,
     '    port: 0',
     `- name: '${AUTO}'`,
+    ...options.autoConfig === undefined ? [] : ['  config:', ...options.autoConfig.split('\n').map(line => `    ${line}`)],
     '',
   ].join('\n'))
 
@@ -267,6 +273,15 @@ describe('real Loader composition', () => {
 
     expect(entryNames(ctx)).toContain(BROWSE)
     expect(entryNames(ctx)).not.toContain(NATIVE)
+  })
+
+  it('mounts the configured browse backend when the deployment names one', { timeout: 60_000 }, async () => {
+    stubAttendedHost()
+    const { ctx } = await loadComposition('127.0.0.1', {
+      autoConfig: 'kind: browse\nbrowseBackend: "@deepseek-ai/dsh-host-directory-picker-browse"',
+    })
+    expect(ctx.get('directoryPicker')?.capability().kind).toBe('browse')
+    expect(entryNames(ctx)).toContain(BROWSE)
   })
 
   it('rolls back a backend whose module fails to load and mounts it on retry', { timeout: 60_000 }, async () => {
