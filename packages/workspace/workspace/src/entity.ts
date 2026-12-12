@@ -14,7 +14,7 @@ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceRecord } from './spec.ts'
 import type { Workspace, WorkspaceId } from './types.ts'
-import { realpathNormalize } from './paths.ts'
+import { realpathNormalize, sameExecutionWorldDirectory } from './paths.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
 export class WorkspaceMoveInvalidError extends Error {
@@ -70,15 +70,6 @@ export interface WorkspaceEntityHost {
    * @param path - Canonical existing directory from the immutable header cwd.
    */
   rememberSessionPath(id: SessionId, path: string): void
-}
-
-/** Whether two paths name the same directory in a non-host execution world (separator and case rules). */
-function sameExecutionWorldDirectory(left: string, right: string): boolean {
-  const normalize = (value: string): string => value.replace(/[\\/]+/gu, '/').replace(/\/+$/u, '')
-  const a = normalize(left)
-  const b = normalize(right)
-  /* v8 ignore next -- a path outside this host's dialect is a Windows path, so the POSIX arm cannot run. */
-  return /^[A-Za-z]:|^\\\\/u.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 /** Chain-slot abort sentinel thrown by the update fn when the record needs no change; only `mutate` observes it. */

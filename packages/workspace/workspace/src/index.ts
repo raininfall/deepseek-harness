@@ -19,7 +19,9 @@ import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
 import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
-import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
+import {
+  defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize, sameExecutionWorldDirectory,
+} from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
@@ -666,6 +668,13 @@ export class WorkspaceRegistry extends Service {
    * @returns the workspace owning the canonical path, when one exists.
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
+    // A directory in another execution world has no host realpath; match the stored spellings instead.
+    if (otherWorldPath(path)) {
+      for (const entity of this.entities.values()) {
+        if (otherWorldPath(entity.path) && sameExecutionWorldDirectory(path, entity.path)) return entity
+      }
+      return undefined
+    }
     const canonical = await realpathNormalize(path)
     for (const entity of this.entities.values()) {
       if (entity.path === canonical) return entity

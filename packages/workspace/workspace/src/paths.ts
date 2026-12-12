@@ -6,6 +6,15 @@
 import { realpath } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 
+/** Whether two paths name the same directory in a non-host execution world (separator and case rules). */
+export function sameExecutionWorldDirectory(left: string, right: string): boolean {
+  const normalize = (value: string): string => value.replace(/[\\/]+/gu, '/').replace(/\/+$/u, '')
+  const a = normalize(left)
+  const b = normalize(right)
+  /* v8 ignore next -- a path outside this host's dialect is a Windows path, so the POSIX arm cannot run. */
+  return /^[A-Za-z]:|^\\\\/u.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
 /**
  * Check whether a path names one fixed Host location without process cwd or
  * current-drive resolution.
