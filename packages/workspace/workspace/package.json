@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
+    "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "p-limit": "7.3.3",
     "zod": "4.6.6"

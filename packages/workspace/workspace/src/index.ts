@@ -18,6 +18,7 @@ import { WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
@@ -223,6 +224,9 @@ const NO_CWD: SessionCwd = { status: 'invalid', reason: 'header has no cwd', mis
  */
 async function resolveSessionCwd(cwd: string): Promise<SessionCwd> {
   try {
+    if (otherWorldPath(cwd)) {
+      return { status: 'invalid', reason: `cwd '${cwd}' belongs to another execution world`, missing: true }
+    }
     const path = await realpathNormalize(cwd)
     if (!(await stat(path)).isDirectory()) {
       return { status: 'invalid', reason: `cwd '${cwd}' is not a directory`, missing: false }
@@ -236,6 +240,11 @@ async function resolveSessionCwd(cwd: string): Promise<SessionCwd> {
         && error instanceof Error && 'code' in error && error.code === 'ENOENT',
     }
   }
+}
+
+/** Whether a path is absolute in a dialect other than this host's; that execution world owns it. */
+function otherWorldPath(path: string): boolean {
+  return !fullyQualifiedWorkspacePath(path) && isAbsoluteWorkspacePath(path)
 }
 
 const sameIds = (left: readonly WorkspaceId[], right: readonly WorkspaceId[]): boolean =>
@@ -339,8 +348,11 @@ export class WorkspaceRegistry extends Service {
   // drop the parameter with its @param clause and the `create(path, title?)`
   // lines in this package's README pair.
   async create(path: string, title?: string): Promise<Workspace> {
-    const canonical = await realpathNormalize(path)
-    if (!(await stat(canonical)).isDirectory()) {
+    // A directory in another execution world cannot be resolved, created, or stat'ed here; its
+    // provider owns existence, so the register stores the spelling the caller supplied.
+    const otherWorld = otherWorldPath(path)
+    const canonical = otherWorld ? path : await realpathNormalize(path)
+    if (!otherWorld && !(await stat(canonical)).isDirectory()) {
       throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`)
     }
     return await this.enqueueOperation(() => this.createCanonical(canonical, title))

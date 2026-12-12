@@ -517,6 +517,31 @@ describe('WorkspaceRegistry create and lookup', () => {
     })
   })
 
+  it('registers a directory in another execution world without resolving it on the host', async () => {
+    const result = await harness()
+    const workspace = await result.registry.create('C:\\projects')
+    expect(workspace.path).toBe('C:\\projects')
+    expect(workspace.title).toBe('projects')
+    expect(result.stat).not.toHaveBeenCalled()
+  })
+
+  it('keeps membership for a session whose cwd lives in another execution world', async () => {
+    const record: WorkspaceRecord = {
+      path: 'C:\\projects',
+      title: 'projects',
+      sessionIds: [brandString<SessionId>('remote-session')],
+      createdAt: '2026-12-12T00:00:00.000Z',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    }
+    const pool = storedPool([['remote-workspace', record]], {
+      initialized: true,
+      workspaceIds: ['remote-workspace'],
+    })
+    const result = await harness({ pool, sessions: [header('remote-session', 'C:\\projects')] })
+    const workspace = result.registry.get(brandString<WorkspaceId>('remote-workspace'))
+    expect(workspace?.sessionIds).toEqual(['remote-session'])
+  })
+
   it('attaches a session whose cwd lives in another execution world', async () => {
     const record: WorkspaceRecord = {
       path: 'C:\\projects',
