@@ -962,7 +962,7 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job �
 
 ### `document_convert`
 
-将文档转换为另一种格式。返回一个临时文件，用 shell 将其复制到目标位置。
+将文档转换为另一种格式。传入 output 把结果写入工作区；否则返回一个临时 Host 文件，用 shell 复制。
 
 ```json
 {
@@ -990,6 +990,10 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job �
     "sheet": {
       "type": "string",
       "description": "Exact worksheet name for CSV only; required when the workbook has several sheets."
+    },
+    "output": {
+      "type": "string",
+      "description": "Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file."
     }
   },
   "required": [
@@ -1003,7 +1007,7 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job �
 
 ### `document_recalculate`
 
-重算电子表格公式。返回一个临时工作簿，用 shell 将其复制到目标位置。
+重算电子表格公式。传入 output 把结果写入工作区；否则返回一个临时 Host 工作簿，用 shell 复制。
 
 ```json
 {
@@ -1020,6 +1024,10 @@ bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job �
         "xlsx",
         "ods"
       ]
+    },
+    "output": {
+      "type": "string",
+      "description": "Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file."
     }
   },
   "required": [

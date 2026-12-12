@@ -116,6 +116,12 @@ function fakeOfficeKit() {
     recalculate: vi.fn(async (
       request: { source: OfficeKitSource; output: { name: string } }, _signal?: AbortSignal,
     ) => fileResult(request)),
+    convertBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal) => ({
+      data: await readSource(request.source), missingFonts: [],
+    })),
+    recalculateBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal) => ({
+      data: await readSource(request.source), missingFonts: [],
+    })),
   }
 }
 
@@ -224,7 +230,7 @@ describe('office schema', () => {
     const schemas = ctx.tools.getAll()
     expect(schemas.map(schema => schema.name)).toEqual(['document_render', 'document_convert', 'document_recalculate'])
     expect(schemas.map(schema => Object.keys(schema.parameters.properties ?? {}))).toEqual([
-      ['input', 'pages', 'sheet', 'range', 'dpi', 'renderer'], ['input', 'format', 'sheet'], ['input', 'format'],
+      ['input', 'pages', 'sheet', 'range', 'dpi', 'renderer'], ['input', 'format', 'sheet', 'output'], ['input', 'format', 'output'],
     ])
     expect(schemas.map(schema => schema.parameters.required)).toEqual([['input'], ['input', 'format'], ['input', 'format']])
     expect(schemas[0]?.description).toBe('Render document pages, slides, or worksheet areas as images you can view.')
@@ -650,7 +656,7 @@ describe('arguments and paths', () => {
     [{ operation: 'convert', input: 'deck.pptx', format: 'pdf', dpi: 96 }, 'dpi applies only to document_render'],
     [{ operation: 'recalculate', input: 'book.xlsx', format: 'xlsx', sheet: 'Data' }, 'sheet applies only to document_render or document_convert'],
     [{ operation: 'recalculate', input: 'book.xlsx', format: 'xlsx', pages: [1] }, 'pages applies only to document_render'],
-    [{ operation: 'render', input: 'deck.pptx', output: 'deck.pdf' }, 'document_render does not accept output'],
+    [{ operation: 'render', input: 'deck.pptx', output: 'deck.pdf' }, 'output applies only to document_convert or document_recalculate'],
     [{ operation: 'render', input: 'book.xlsx', pages: [1] }, 'pages does not apply to spreadsheets'],
     [{ operation: 'render', input: 'deck.pptx', pages: [] }, 'pages must list distinct one-based page numbers'],
     [{ operation: 'render', input: 'deck.pptx', pages: [0] }, 'pages must list distinct one-based page numbers'],
@@ -669,7 +675,7 @@ describe('arguments and paths', () => {
   it('prefixes argument refusals with the argument error label', async () => {
     const { ctx } = await setup()
     expect(text(await office(ctx, { operation: 'render', input: 'deck.pptx', output: 'deck.pdf' })))
-      .toBe('Error: invalid arguments: document_render does not accept output')
+      .toBe('Error: invalid arguments: output applies only to document_convert or document_recalculate')
     expect(text(await office(ctx, { operation: 'render', input: 'deck.pptx', dpi: 23 })))
       .toBe('Error: invalid arguments: dpi must be an integer from 24 to 600')
   })
@@ -690,7 +696,7 @@ describe('arguments and paths', () => {
       + 'Copy this temporary file to its destination with the shell now; it may be deleted after a retention period or to free space, and is deleted when this conversation ends.')
     if (converted.isError) throw new Error('convert failed')
     expect(converted.value).toEqual({ operation: 'convert', path: join(dir, 'book.xlsx'), file: join(home, 'outputs', 'book.csv'),
-      format: 'csv', bytes: 10, missingFonts: [] })
+      format: 'csv', bytes: 10, missingFonts: [], temporary: true })
     expect(converted.meta).toEqual({ path: join(dir, 'book.xlsx'), file: join(home, 'outputs', 'book.csv') })
     await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf' })
     expect(kit.convertTo.mock.calls[1]![0]).not.toHaveProperty('sheet')
@@ -754,10 +760,65 @@ describe('arguments and paths', () => {
     const { ctx, kit } = await setup()
     vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
     const result = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf' })
-    expect(text(result)).toContain('converted files are not available when the workspace is on a remote host')
+    expect(text(result)).toContain('the workspace is on a remote host, so pass output to name a file there')
     expect(errorInfo(result)).toEqual(officeToolError('OFFICE_UNSUPPORTED_REMOTE_WORKSPACE'))
     expect(kit.convertTo).not.toHaveBeenCalled()
     expect((await office(ctx, { operation: 'render', input: 'deck.pptx' })).isError).toBe(false)
+  })
+
+  it('writes converted bytes at the requested workspace path through the filesystem', async () => {
+    const { ctx, kit } = await setup()
+    vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
+    const result = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'slides.pdf' })
+    expect(result.isError).toBe(false)
+    expect(await readFile(join(dir, 'slides.pdf'), 'utf8')).toBe('pptx bytes')
+    expect(kit.convertBytes).toHaveBeenCalledWith(expect.objectContaining({ extension: 'pptx', format: 'pdf' }), expect.any(AbortSignal))
+    expect(kit.convertTo).not.toHaveBeenCalled()
+    expect(result.value).toMatchObject({
+      operation: 'convert', path: join(dir, 'deck.pptx'), file: join(dir, 'slides.pdf'), bytes: 10, temporary: false,
+    })
+    expect(text(result)).toContain('The file is written at the requested destination.')
+    expect(result.meta).toEqual({ path: join(dir, 'deck.pptx'), file: join(dir, 'slides.pdf') })
+  })
+
+  it('passes the session sandbox policy for a confining filesystem', async () => {
+    const { ctx } = await setup()
+    vi.spyOn(ctx.fs, 'sandboxMode', 'get').mockReturnValue('workspace-write')
+    const policy = { mode: 'workspace-write' as const, workspaceRoot: dir }
+    const resolve = vi.fn(() => policy)
+    ctx.provide('sandboxPolicy', { resolve } as never)
+    const writeBytes = vi.spyOn(ctx.fs, 'writeBytes')
+    const result = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'confined.pdf' })
+    expect(result.isError).toBe(false)
+    expect(resolve).toHaveBeenCalledWith({ session: expect.objectContaining({}) as Session })
+    expect(writeBytes).toHaveBeenCalledWith(expect.objectContaining({ displayPath: join(dir, 'confined.pdf') }),
+      expect.any(Uint8Array), undefined, expect.any(AbortSignal), policy)
+  })
+
+  it('leaves the policy to the provider when no policy service is mounted', async () => {
+    const { ctx } = await setup()
+    vi.spyOn(ctx.fs, 'sandboxMode', 'get').mockReturnValue('workspace-write')
+    const writeBytes = vi.spyOn(ctx.fs, 'writeBytes')
+    expect((await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'unconfined.pdf' })).isError)
+      .toBe(false)
+    expect(writeBytes.mock.calls[0]![4]).toBeUndefined()
+  })
+
+  it('writes recalculated bytes with the converter facts at the requested path', async () => {
+    const { ctx, kit } = await setup()
+    kit.recalculateBytes.mockImplementationOnce(async (request: { source: OfficeKitSource }) => ({
+      data: await readSource(request.source), pageCount: 1, missingFonts: ['Calc Font'],
+    }))
+    const result = await office(ctx, {
+      operation: 'recalculate', input: 'book.xlsx', format: 'xlsx', output: join(dir, 'book-copy.xlsx'),
+    })
+    expect(result.isError).toBe(false)
+    expect(result.value).toMatchObject({
+      operation: 'recalculate', file: join(dir, 'book-copy.xlsx'), pageCount: 1, missingFonts: ['Calc Font'], temporary: false,
+    })
+    expect(text(result)).toContain(`Recalculated ${join(dir, 'book.xlsx')} to xlsx (10 bytes, 1 page): ${join(dir, 'book-copy.xlsx')}`)
+    expect(text(result)).toContain('Fonts not installed and substituted: Calc Font.')
+    expect(kit.recalculate).not.toHaveBeenCalled()
   })
 })
 

@@ -958,7 +958,7 @@ The bash tool is the model-facing consumer of the bash executor seam. With a job
 
 ### `document_convert`
 
-Convert a document to another format. Return a temporary file to copy to its destination with the shell.
+Convert a document to another format. Pass output to write the result in the workspace; otherwise return a temporary host file to copy with the shell.
 
 ```json
 {
@@ -986,6 +986,10 @@ Convert a document to another format. Return a temporary file to copy to its des
     "sheet": {
       "type": "string",
       "description": "Exact worksheet name for CSV only; required when the workbook has several sheets."
+    },
+    "output": {
+      "type": "string",
+      "description": "Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file."
     }
   },
   "required": [
@@ -999,7 +1003,7 @@ Source: [`packages/document/tool-document/src/index.ts`](../packages/document/to
 
 ### `document_recalculate`
 
-Recalculate spreadsheet formulas. Return a temporary workbook to copy to its destination with the shell.
+Recalculate spreadsheet formulas. Pass output to write the result in the workspace; otherwise return a temporary host workbook to copy with the shell.
 
 ```json
 {
@@ -1016,6 +1020,10 @@ Recalculate spreadsheet formulas. Return a temporary workbook to copy to its des
         "xlsx",
         "ods"
       ]
+    },
+    "output": {
+      "type": "string",
+      "description": "Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file."
     }
   },
   "required": [

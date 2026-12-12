@@ -106,6 +106,28 @@ async convertTo(request: OfficeConversionRequest, signal?: AbortSignal): Promise
 async recalculate(request: OfficeRecalculationRequest, signal?: AbortSignal): Promise<OfficeFileResult>
 
 /**
+ * Convert one document at foreground priority and return its bytes without saving a Host file.
+ *
+ * This is the delivery path for a caller whose execution world cannot read the Host output store: the bytes
+ * travel to that world through the caller's own filesystem provider.
+ * @param request - authorized metadata, deferred bounded source read, target format, and optional worksheet.
+ * @param signal - caller cancellation; provider disposal also stops active work.
+ * @returns complete output bytes with the page count and missing fonts the converter reports.
+ * @throws {OfficeKitError} `invalid-request` for a format or sheet the engine rejects and the other conversion
+ * codes; cancellation rejects with its reason.
+ */
+async convertBytes(request: OfficeConversionBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes>
+
+/**
+ * Recalculate every formula of one workbook at foreground priority and return its bytes without saving a Host file.
+ * @param request - authorized workbook metadata, deferred bounded source read, and output format.
+ * @param signal - caller cancellation; provider disposal also stops active work.
+ * @returns complete workbook bytes with the page count and missing fonts the converter reports.
+ * @throws {OfficeKitError} Invalid input, unusable output, or engine failure; cancellation rejects with its reason.
+ */
+async recalculateBytes(request: OfficeRecalculationBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes>
+
+/**
  * Inspect installed LibreOffice Kit runtime metadata without starting an engine.
  * @returns Runtime metadata when Kit and an engine are available; `undefined` when the provider is disposed,
  * Kit is missing or unloadable, or Kit reports its runtime unavailable (each distinct failure is logged once).

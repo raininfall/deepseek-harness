@@ -186,6 +186,29 @@ it.each([
   else expect(call).not.toHaveProperty('sheet')
 })
 
+it('returns conversion bytes without saving an output-store file', async () => {
+  const provider = await mount()
+  const pdf = await provider.convertBytes({ extension: 'docx', format: 'pdf', source: source() })
+  expect(Buffer.from(pdf.data)).toEqual(PDF)
+  expect(pdf).toEqual({ data: pdf.data, missingFonts: [] })
+  expect(converter.convert.mock.calls[0]![0]).not.toHaveProperty('sheet')
+  const csv = await provider.convertBytes({ extension: 'xlsx', format: 'csv', sheet: 'Data', source: source('second') })
+  expect(Buffer.from(csv.data)).toEqual(XLSX)
+  expect(converter.convert.mock.calls[1]![0]).toHaveProperty('sheet', 'Data')
+  expect(converter.convert.mock.calls[1]![0].outputPath.endsWith('output.csv')).toBe(true)
+})
+
+it('returns recalculated bytes with the facts the converter reports', async () => {
+  const provider = await mount()
+  converter.recalculate.mockImplementationOnce(async ({ outputPath }) => {
+    await writeFile(outputPath, XLSX)
+    return { backend: 'native', missingFonts: ['Calc Font'], pageCount: 2 }
+  })
+  const result = await provider.recalculateBytes({ extension: 'xls', format: 'xlsx', source: source() })
+  expect(Buffer.from(result.data)).toEqual(XLSX)
+  expect(result).toEqual({ data: result.data, pageCount: 2, missingFonts: ['Calc Font'] })
+})
+
 it('recalculates a workbook into the requested format', async () => {
   const provider = await mount()
   converter.recalculate.mockImplementationOnce(async ({ outputPath }) => {

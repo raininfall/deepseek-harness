@@ -20,9 +20,9 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { OfficeKitError } from './errors.ts'
 import type { OfficeKitGeneration, OfficeSourceKey } from './identity.ts'
 import type {
-  OfficeConversionRequest, OfficeFileResult, OfficeImageInputExtension, OfficeImagesRequest, OfficeImagesResult,
-  OfficeKitRequest, OfficeKitResult, OfficeKitPriority, OfficeOutputTarget, OfficeRecalculationRequest, DocumentRenderer,
-  RenderedDocumentBytes,
+  OfficeConversionBytesRequest, OfficeConversionRequest, OfficeFileBytes, OfficeFileResult, OfficeImageInputExtension,
+  OfficeImagesRequest, OfficeImagesResult, OfficeKitRequest, OfficeKitResult, OfficeKitPriority, OfficeOutputTarget,
+  OfficeRecalculationBytesRequest, OfficeRecalculationRequest, DocumentRenderer, RenderedDocumentBytes,
 } from './types.ts'
 import { readOutput, readPdf, readPng } from './output.ts'
 import { OutputStore } from './outputs.ts'
@@ -164,6 +164,15 @@ interface LoadedKit {
 }
 
 const KIT_INSTALL_HINT = 'This deployment does not provide LibreOffice Kit; install or enable it as this deployment requires, then retry.'
+
+/** The caller-owned half of a file operation: bytes and the facts the converter reported. */
+function fileBytes(result: Extract<OfficeOperationOutput, { kind: 'file' }>): OfficeFileBytes {
+  return {
+    data: result.data,
+    ...result.pageCount === undefined ? {} : { pageCount: result.pageCount },
+    missingFonts: result.missingFonts,
+  }
+}
 
 interface Slot {
   busy: boolean
@@ -336,6 +345,36 @@ export class OfficeKit extends TypertRemoteService {
   async recalculate(request: OfficeRecalculationRequest, signal?: AbortSignal): Promise<OfficeFileResult> {
     const { extension, source, format, output } = request
     return this.saveFile(output, await this.queue.read({ extension, priority: 'foreground', source, operation: { kind: 'recalculate', format } }, signal), signal)
+  }
+
+  /**
+   * Convert one document at foreground priority and return its bytes without saving a Host file.
+   *
+   * This is the delivery path for a caller whose execution world cannot read the Host output store: the bytes
+   * travel to that world through the caller's own filesystem provider.
+   * @param request - authorized metadata, deferred bounded source read, target format, and optional worksheet.
+   * @param signal - caller cancellation; provider disposal also stops active work.
+   * @returns complete output bytes with the page count and missing fonts the converter reports.
+   * @throws {OfficeKitError} `invalid-request` for a format or sheet the engine rejects and the other conversion
+   * codes; cancellation rejects with its reason.
+   */
+  async convertBytes(request: OfficeConversionBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes> {
+    const { extension, source, format, sheet } = request
+    return fileBytes(await this.queue.read({ extension, priority: 'foreground', source,
+      operation: { kind: 'convert', format, ...(sheet === undefined ? {} : { sheet }) } }, signal))
+  }
+
+  /**
+   * Recalculate every formula of one workbook at foreground priority and return its bytes without saving a Host file.
+   * @param request - authorized workbook metadata, deferred bounded source read, and output format.
+   * @param signal - caller cancellation; provider disposal also stops active work.
+   * @returns complete workbook bytes with the page count and missing fonts the converter reports.
+   * @throws {OfficeKitError} Invalid input, unusable output, or engine failure; cancellation rejects with its reason.
+   */
+  async recalculateBytes(request: OfficeRecalculationBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes> {
+    const { extension, source, format } = request
+    return fileBytes(await this.queue.read({ extension, priority: 'foreground', source,
+      operation: { kind: 'recalculate', format } }, signal))
   }
 
   private async saveFile(

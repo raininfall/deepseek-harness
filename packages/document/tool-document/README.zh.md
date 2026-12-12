@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-加载 Office 技能后，模型获得三个工具。`document_render` 将文档页面、幻灯片或工作表区域作为图片返回，用于检查版式，无需临时图片文件或单独读取图片。`document_convert` 生成另一种格式的文档；`document_recalculate` 刷新工作簿公式。二者都返回临时文件，由模型用 shell 复制到目标位置。工具不修改输入，也不写工作区文件，标准模式与 PTC 模式行为相同。
+加载 Office 技能后，模型获得三个工具。`document_render` 将文档页面、幻灯片或工作表区域作为图片返回，用于检查版式，无需临时图片文件或单独读取图片。`document_convert` 生成另一种格式的文档；`document_recalculate` 刷新工作簿公式。二者要么返回 Host 上的临时文件供模型用 shell 复制到目标位置，要么把产出的字节写到调用指定的 `output` 路径。工具不修改输入，且只在指定的目标位置写工作区；标准模式与 PTC 模式行为相同。
 
 ## 目录
 
@@ -50,9 +50,9 @@ kind: "package-reference"
 
 输入相对 Session 工作目录解析，并沿用文件系统后端的读取权限，与 `read` 和 Office 预览一致，因此可以读取工作区外的文件。输入扩展名决定文档类别。`document_convert` 接受 Word、Excel 和 PowerPoint 文档：Word 可导出 pdf、docx、odt 或 txt；Excel 可导出 pdf、xlsx、ods 或 csv；PowerPoint 可导出 pdf、pptx 或 odp。多工作表工作簿导出 CSV 时必须指定工作表名。`document_recalculate` 接受 xls、xlsx 和 ods 工作簿，输出必须为 xlsx 或 ods。`document_render` 还接受 PDF。其可选参数 `renderer` 指定只使用 `libreoffice` 或 `poppler`；`poppler` 只渲染 PDF，因此工具对其他输入在访问文件系统前即以 `INVALID_ARGS` 拒绝。未指定 `renderer` 时，Office 套件按其 [`renderers`](../office-kit/README.zh.md#use-this-package) 中该输入类型的顺序使用第一个可用的后端，PDF 默认先用 Poppler，再用 LibreOffice。结果记录实际使用的后端。
 
-转换和重算结果给出 Office 套件私有[输出存储](../office-kit/README.zh.md#use-this-package)中位于 Harness 主目录下的一个文件；模型用 shell 复制它，因此文件落在哪里由 shell 的沙箱和审批决定。文件系统后端无法读取 Host 文件时（例如 SSH 工作区），这两个工具在转换前即失败；渲染不受影响。
+转换和重算结果给出 Office 套件私有[输出存储](../office-kit/README.zh.md#use-this-package)中位于 Harness 主目录下的一个文件；模型用 shell 复制它，因此文件落在哪里由 shell 的沙箱和审批决定。指定 `output` 的调用改为通过 `ctx.fs` 把产出的字节写到该路径（相对于 Session 目录解析），并覆盖已有文件。远程主机上的工作区既读不到 Host 输出存储，也无法用 shell 复制它，因此这类调用必须提供 `output`，否则在转换前失败；渲染不受影响。
 
-失败的调用在 `tool/result` 上记录结构化的 `name` 和 `code`。Office 套件的失败转为带对应 `OfficeToolErrorCode` 的 `OfficeToolError`，并把 `OfficeKitError` 保留为 `cause`：`OFFICE_UNAVAILABLE`（Office 服务不存在时也是它）、`OFFICE_BUSY`、`OFFICE_INPUT_TOO_LARGE`、`OFFICE_OUTPUT_TOO_LARGE`、`OFFICE_INVALID_DOCUMENT`、`OFFICE_UNSUPPORTED_FORMAT`、`OFFICE_INVALID_REQUEST`、`OFFICE_INVALID_OUTPUT`、`OFFICE_TIMEOUT`、`OFFICE_SOURCE_CHANGED`，套件代码 `failed` 对应 `OFFICE_CONVERSION_FAILED`。工具自身也抛出 `OfficeToolError`：渲染出的图片超过存储的单图字节上限时为 `OFFICE_OUTPUT_TOO_LARGE`，执行环境读不到转换输出时为 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE`，模型路由未声明图片输入时为 `MODEL_DOES_NOT_SUPPORT_IMAGES`。schema 无法表达的参数检查（包括操作不接受的输入扩展名）抛出 `ToolArgsError`（`INVALID_ARGS`），消息带 `invalid arguments: ` 前缀。不在 Agent step 中调用、没有附件存储或无法解析模型路由时抛出 `ToolContextUnavailableError`（`TOOL_CONTEXT_UNAVAILABLE`）。输入不存在时抛出 `FsError` `FS_NOT_FOUND`，输入不是普通文件时为 `FS_NOT_REGULAR_FILE`，其他文件系统失败保留各自的 `FsError` 代码。附件存储的拒绝保留其 `AttachmentError` 代码，并在消息前加上操作和路径。其他失败（包括取消）原样传递。
+失败的调用在 `tool/result` 上记录结构化的 `name` 和 `code`。Office 套件的失败转为带对应 `OfficeToolErrorCode` 的 `OfficeToolError`，并把 `OfficeKitError` 保留为 `cause`：`OFFICE_UNAVAILABLE`（Office 服务不存在时也是它）、`OFFICE_BUSY`、`OFFICE_INPUT_TOO_LARGE`、`OFFICE_OUTPUT_TOO_LARGE`、`OFFICE_INVALID_DOCUMENT`、`OFFICE_UNSUPPORTED_FORMAT`、`OFFICE_INVALID_REQUEST`、`OFFICE_INVALID_OUTPUT`、`OFFICE_TIMEOUT`、`OFFICE_SOURCE_CHANGED`，套件代码 `failed` 对应 `OFFICE_CONVERSION_FAILED`。工具自身也抛出 `OfficeToolError`：渲染出的图片超过存储的单图字节上限时为 `OFFICE_OUTPUT_TOO_LARGE`，远程工作区上的转换或重算未指定 `output` 时为 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE`，模型路由未声明图片输入时为 `MODEL_DOES_NOT_SUPPORT_IMAGES`。schema 无法表达的参数检查（包括操作不接受的输入扩展名）抛出 `ToolArgsError`（`INVALID_ARGS`），消息带 `invalid arguments: ` 前缀。不在 Agent step 中调用、没有附件存储或无法解析模型路由时抛出 `ToolContextUnavailableError`（`TOOL_CONTEXT_UNAVAILABLE`）。输入不存在时抛出 `FsError` `FS_NOT_FOUND`，输入不是普通文件时为 `FS_NOT_REGULAR_FILE`，其他文件系统失败保留各自的 `FsError` 代码。附件存储的拒绝保留其 `AttachmentError` 代码，并在消息前加上操作和路径。其他失败（包括取消）原样传递。
 
 每个请求都以 `foreground` 优先级进入 Office 套件的共享队列，与打开的预览同级。前台工作先于后台预热执行，并可驱逐排队中的后台任务，因此推测性预览不会饿死工具调用；工具调用与打开的预览按到达顺序共享准入。
 
@@ -64,7 +64,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-参数检查（包括依赖输入类型的转换格式）和 Office 套件查找在任何文件系统访问之前进行，因此参数错误或服务缺失的调用不会读取输入。随后工具通过 `ctx.fs` 解析输入并要求其为普通文件，用 `fs.readByteRange` 读取其第一个字节后再 stat 一次，因此没有内容读取权限的调用，或文件在 stat 之后被替换的调用，会在 Office 套件可能从缓存应答之前失败。随后工具向 Office 套件提交已授权的源；其延迟读取在有界的 `fs.readBytes` 前后各 stat 一次，版本变化时拒绝。渲染结果在返回前通过 `attachments.saveImages()` 提交，因此 `tool/result` 事件携带持久的图片引用；恢复、分叉和回放会还原相同的图片，图片卸载也像对待其他工具结果图片一样适用于它们。规范值携带附件引用和图片位置；`output.render` 先生成一条摘要文本，再为每个渲染的页面或区域生成位置标签和图片块。`presentationMeta` 记录规范化的输入路径，转换时还记录临时文件路径。输出存储中的文件归调用方 subagent 树的根 Session 所有：挂载 `subagents` 服务时通过 `subagents.rootOf()` 读取，否则为调用方 Session；文件以输入文件名加新扩展名命名。
+参数检查（包括依赖输入类型的转换格式）和 Office 套件查找在任何文件系统访问之前进行，因此参数错误或服务缺失的调用不会读取输入。随后工具通过 `ctx.fs` 解析输入并要求其为普通文件，用 `fs.readByteRange` 读取其第一个字节后再 stat 一次，因此没有内容读取权限的调用，或文件在 stat 之后被替换的调用，会在 Office 套件可能从缓存应答之前失败。随后工具向 Office 套件提交已授权的源；其延迟读取在有界的 `fs.readBytes` 前后各 stat 一次，版本变化时拒绝。渲染结果在返回前通过 `attachments.saveImages()` 提交，因此 `tool/result` 事件携带持久的图片引用；恢复、分叉和回放会还原相同的图片，图片卸载也像对待其他工具结果图片一样适用于它们。规范值携带附件引用和图片位置；`output.render` 先生成一条摘要文本，再为每个渲染的页面或区域生成位置标签和图片块。`presentationMeta` 记录规范化的输入路径，转换时还记录输出文件路径。输出存储中的文件归调用方 subagent 树的根 Session 所有：挂载 `subagents` 服务时通过 `subagents.rootOf()` 读取，否则为调用方 Session；文件以输入文件名加新扩展名命名。
 
 每个工具分别声明参数和结果 schema。受支持的 schema 子集无法表达页码唯一性、数值范围和跨参数规则，因此这些渲染选择以及依赖输入类型的转换格式在运行时检查。Office 套件的错误报告为 `cannot <operation> "<path>": <message>`，其中 `<path>` 为解析后的输入路径，服务缺失时为调用给出的路径；`unavailable` 附带告知用户、或在其原因可能是暂时的时候稍后重试且不改用其他转换器的提示，`busy` 附带重试提示，渲染过大时附带缩小选择的提示。PTC 嵌套调用重新进入同一执行管线，因此策略和日志同样适用；嵌套渲染的图片在程序运行结束后附加。
 
@@ -105,7 +105,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **转换后的文件需要 shell 复制** — 文件系统服务不创建二进制文件，因此模型用 shell 复制每个临时文件。没有 shell 工具的部署无法交付转换后的文件；临时文件在 Office 套件的保留期满或调用方 subagent 树的根 Session 卸载后删除；subagent 产出的文件在该 subagent 结束后仍然保留。
-- **远程工作区不支持转换** — Office 套件运行在 Host 上，远程 shell 读不到其输出存储。
+- **远程转换需要 `output`** — Office 套件运行在 Host 上，因此远程主机上的工作区读不到其输出存储；`document_convert` 与 `document_recalculate` 只在调用指定 `output` 路径时写入工作区。
 - **渲染不保存图片文件** — `document_render` 只返回供模型查看的图片，不写出 PNG 或其他图片文件。需要以文件形式获得页面的用户，通过 `document_convert` 并设置 `format: "pdf"` 获得 PDF。
 - **Web GUI 不显示渲染图片** — [ui-tool](../../client/ui-tool/README.zh.md) 的 Office 行显示 `document_render` 结果的文本块并略去其中的图片，因此用户看不到模型检查过的页面。模型仍会收到每张图片。
 - **原生引擎在 Host 进程内运行** — 由模型发起的渲染、转换和重算通过 `ctx.officeKit` 在 Host 进程内运行原生 LibreOffice Kit 引擎，Poppler 则在 subprocess 提供方的子进程中渲染 PDF，因此不受 shell 沙箱和 PTC 权限约束。输入仍受文件系统后端读取权限的约束。原生解析器以 Host 用户的权限处理不可信的文档。

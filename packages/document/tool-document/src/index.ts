@@ -3,8 +3,8 @@
  * `officeKit` service. Tools are added for an Agent after an Office skill loads; a missing service makes their calls fail
  * as `unavailable`. Reads use the filesystem backend's read authority; each call reads
  * one source byte before the service runs, so a cached result never answers a call that cannot read the source.
- * Converted files stay in the Office kit's private output store; the model copies them into the workspace with the
- * shell, so these tools write no workspace file.
+ * Conversion and recalculation return a file in the Office kit's private output store, or write the produced bytes
+ * at the requested `output` through `ctx.fs`, which is the only delivery path for a workspace on a remote host.
  * @module @deepseek-ai/dsh-tool-document
  */
 
@@ -23,6 +23,7 @@ import { OfficeKitError, type OfficeDocumentExtension, type OfficeImageInputExte
   type OfficeKitSource, type DocumentRenderer, type OfficeWorkbookExtension } from '@deepseek-ai/dsh-office-kit'
 import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { checkParameterNames, checkRenderArguments, checkConversionArguments, extensionOf, inputFamily, OUTPUT_FORMATS,
   RECALCULATION_FORMATS,
@@ -120,11 +121,19 @@ const CONVERT_PARAMETERS = {
     description: 'Word: pdf, docx, odt, txt. Excel: pdf, xlsx, ods, csv. PowerPoint: pdf, pptx, odp.',
   },
   sheet: { type: 'string', description: 'Exact worksheet name for CSV only; required when the workbook has several sheets.' },
+  output: {
+    type: 'string',
+    description: 'Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file.',
+  },
 } as const
 
 const RECALCULATE_PARAMETERS = {
   input: { type: 'string', required: true, description: 'Path to an xls, xlsx, or ods workbook; not modified.' },
   format: { type: 'string', required: true, enum: RECALCULATION_FORMATS, description: 'Output workbook format.' },
+  output: {
+    type: 'string',
+    description: 'Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file.',
+  },
 } as const
 
 const PARAMETER_NAMES: Readonly<Record<OfficeToolName, readonly string[]>> = {
@@ -139,7 +148,8 @@ function fileOutput<const Operation extends 'convert' | 'recalculate', const For
     schema: { type: 'object', additionalProperties: false, properties: {
       operation: { type: 'string', const: operation, required: true },
       path: { type: 'string', required: true, description: 'Canonical absolute input path.' },
-      file: { type: 'string', required: true, description: 'Absolute path of the temporary output file.' },
+      file: { type: 'string', required: true, description: 'Absolute path of the written output file.' },
+      temporary: { type: 'boolean', description: 'Whether the file is a temporary output-store file rather than a requested destination.' },
       format: { type: 'string', required: true, enum: formats },
       bytes: { type: 'integer', required: true },
       pageCount: { type: 'integer', description: 'Page count the converter reports for the output.' },
@@ -211,7 +221,7 @@ export function apply(ctx: Context, config: Config): void {
   })), 'tool-document.document_render')
   ctx.effect(() => tools.register(defineTool({
     name: 'document_convert',
-    description: 'Convert a document to another format. Return a temporary file to copy to its destination with the shell.',
+    description: 'Convert a document to another format. Pass output to write the result in the workspace; otherwise return a temporary host file to copy with the shell.',
     parameters: CONVERT_PARAMETERS,
     output: fileOutput('convert', OUTPUT_FORMATS),
     isConcurrencySafe: () => false,
@@ -226,7 +236,7 @@ export function apply(ctx: Context, config: Config): void {
   })), 'tool-document.document_convert')
   ctx.effect(() => tools.register(defineTool({
     name: 'document_recalculate',
-    description: 'Recalculate spreadsheet formulas. Return a temporary workbook to copy to its destination with the shell.',
+    description: 'Recalculate spreadsheet formulas. Pass output to write the result in the workspace; otherwise return a temporary host workbook to copy with the shell.',
     parameters: RECALCULATE_PARAMETERS,
     output: fileOutput('recalculate', RECALCULATION_FORMATS),
     isConcurrencySafe: () => false,
@@ -430,10 +440,13 @@ async function convertFile<Operation extends 'convert' | 'recalculate'>(
   target: FsTarget, source: OfficeKitSource,
 ): Promise<OfficeFileValue<Operation>> {
   const { format } = args
-  if (ctx.fs.processPathFromHostPath(kit.outputDirectory) === undefined) {
-    throw new OfficeToolError(`cannot ${operation} "${target.displayPath}": converted files are not available when the workspace is on a remote host`, 'OFFICE_UNSUPPORTED_REMOTE_WORKSPACE')
-  }
   const extension = extensionOf(args.input)
+  if (args.output !== undefined) {
+    return writeOutput(ctx, kit, agent, signal, operation, args as typeof args & { output: string }, format, extension, target, source)
+  }
+  if (ctx.fs.processPathFromHostPath(kit.outputDirectory) === undefined) {
+    throw new OfficeToolError(`cannot ${operation} "${target.displayPath}": the workspace is on a remote host, so pass output to name a file there`, 'OFFICE_UNSUPPORTED_REMOTE_WORKSPACE')
+  }
   const stem = basename(target.displayPath).replace(/\.[^.]*$/u, '')
   const output = { owner: outputOwner(ctx, agent), name: `${stem}.${format}` }
   let result
@@ -457,8 +470,50 @@ async function convertFile<Operation extends 'convert' | 'recalculate'>(
     operation, path: ctx.fs.processPath(target),
     // The output directory check above established that this execution world reads Host files.
     file: ctx.fs.processPathFromHostPath(result.path) as string,
-    format, bytes: result.bytes,
+    format, bytes: result.bytes, temporary: true,
     ...result.pageCount === undefined ? {} : { pageCount: result.pageCount },
     missingFonts: result.missingFonts,
+  }
+}
+
+/**
+ * Produce the operation's bytes and write them at the requested workspace path through `ctx.fs`, which is this
+ * Session's execution world rather than the Host that ran the converter.
+ */
+async function writeOutput<Operation extends 'convert' | 'recalculate'>(
+  ctx: Context, kit: OfficeKit, agent: Agent, signal: AbortSignal, operation: Operation,
+  args: ((OfficeConvertArgs | OfficeRecalculateArgs) & { format: OfficeFileFormats[Operation] }) & { output: string },
+  format: OfficeFileFormats[Operation], extension: string, target: FsTarget, source: OfficeKitSource,
+): Promise<OfficeFileValue<Operation>> {
+  const cwd = await ctx.workingDirectory.ensure(agent, signal)
+  const destination = await ctx.fs.resolve(args.output, { cwd, signal })
+  let produced
+  try {
+    produced = operation === 'convert'
+      ? await kit.convertBytes({
+        // `inputFamily` and `checkConversionArguments` admitted both extensions.
+        extension: extension as OfficeDocumentExtension,
+        format,
+        ...'sheet' in args ? { sheet: args.sheet } : {},
+        source,
+      }, signal)
+      : await kit.recalculateBytes({
+        extension: extension as OfficeWorkbookExtension,
+        // The document_recalculate schema admitted only recalculation formats.
+        format: format as OfficeRecalculateArgs['format'],
+        source,
+      }, signal)
+  } catch (error) { throw officeFailure(operation, target.displayPath, error) }
+  // A confining provider resolves the policy here; a Session in Full access must not be narrowed to the deployment mode.
+  const sandboxPolicy = ctx.fs.sandboxMode === undefined
+    ? undefined
+    : ctx.get('sandboxPolicy')?.resolve({ session: agent.session })
+  await ctx.fs.writeBytes(destination, produced.data, undefined, signal, sandboxPolicy)
+  return {
+    operation, path: ctx.fs.processPath(target),
+    file: ctx.fs.processPath(destination),
+    format, bytes: produced.data.byteLength, temporary: false,
+    ...produced.pageCount === undefined ? {} : { pageCount: produced.pageCount },
+    missingFonts: produced.missingFonts,
   }
 }

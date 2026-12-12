@@ -5559,7 +5559,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-document`
 
 - `inject`: `tools` · `fs` · `workingDirectory` · `agents`
-- `source`: [`packages/document/tool-document/src/index.ts:44`](../packages/document/tool-document/src/index.ts)
+- `source`: [`packages/document/tool-document/src/index.ts:45`](../packages/document/tool-document/src/index.ts)
 
 ```ts config-catalog
 /** Activation skills and render bounds; lower deployment attachment limits take precedence. */

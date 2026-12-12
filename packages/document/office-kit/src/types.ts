@@ -149,6 +149,22 @@ export interface OfficeFileResult {
   readonly missingFonts: string[]
 }
 
+/** Convert one document without naming an output store file; the caller owns the produced bytes. */
+export type OfficeConversionBytesRequest = Omit<OfficeConversionRequest, 'output'>
+
+/** Recalculate one workbook without naming an output store file; the caller owns the produced bytes. */
+export type OfficeRecalculationBytesRequest = Omit<OfficeRecalculationRequest, 'output'>
+
+/** Successful conversion or recalculation whose bytes no output store retains. */
+export interface OfficeFileBytes {
+  /** Complete output bytes, bounded by `maxOutputBytes`; the caller owns them. */
+  readonly data: Uint8Array
+  /** Page count the converter reports for the output. */
+  readonly pageCount?: number
+  /** Requested OOXML font families unavailable to this operation. */
+  readonly missingFonts: string[]
+}
+
 /** Successful conversion; failed and interrupted conversions reject instead. */
 export interface OfficeKitResult {
   /** Caller-owned complete PDF, valid after provider disposal. */

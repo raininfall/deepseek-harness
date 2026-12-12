@@ -48,12 +48,16 @@ export interface OfficeConvertArgs {
   input: string
   format: OfficeConversionFormat
   sheet?: string
+  /** Workspace path receiving the produced bytes; omission returns a Host output-store file. */
+  output?: string
 }
 
 /** Arguments for recalculating a workbook. */
 export interface OfficeRecalculateArgs {
   input: string
   format: OfficeRecalculationFormat
+  /** Workspace path receiving the produced bytes; omission returns a Host output-store file. */
+  output?: string
 }
 
 /** Model-facing Office tool name. */

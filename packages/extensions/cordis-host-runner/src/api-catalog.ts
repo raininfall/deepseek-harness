@@ -3363,6 +3363,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{OfficeKitError} Invalid input, unusable output, or engine failure; cancellation rejects with its reason.'],
       },
       {
+        signature: 'async convertBytes(request: OfficeConversionBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes>',
+        description: 'Convert one document at foreground priority and return its bytes without saving a Host file.\n\nThis is the delivery path for a caller whose execution world cannot read the Host output store: the bytes travel to that world through the caller\'s own filesystem provider.',
+        parameters: [{ name: 'request', description: 'authorized metadata, deferred bounded source read, target format, and optional worksheet.' }, { name: 'signal', description: 'caller cancellation; provider disposal also stops active work.' }],
+        returns: 'complete output bytes with the page count and missing fonts the converter reports.',
+        throws: ['{OfficeKitError} `invalid-request` for a format or sheet the engine rejects and the other conversion codes; cancellation rejects with its reason.'],
+      },
+      {
+        signature: 'async recalculateBytes(request: OfficeRecalculationBytesRequest, signal?: AbortSignal): Promise<OfficeFileBytes>',
+        description: 'Recalculate every formula of one workbook at foreground priority and return its bytes without saving a Host file.',
+        parameters: [{ name: 'request', description: 'authorized workbook metadata, deferred bounded source read, and output format.' }, { name: 'signal', description: 'caller cancellation; provider disposal also stops active work.' }],
+        returns: 'complete workbook bytes with the page count and missing fonts the converter reports.',
+        throws: ['{OfficeKitError} Invalid input, unusable output, or engine failure; cancellation rejects with its reason.'],
+      },
+      {
         signature: 'async discoverRuntime(): Promise<RuntimeInfo | undefined>',
         description: 'Inspect installed LibreOffice Kit runtime metadata without starting an engine.',
         parameters: [],
@@ -10358,6 +10372,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ObjectJsonSchema = JsonSchemaNode & {\n    type: \'object\';\n};',
   },
   {
+    name: 'OfficeConversionBytesRequest',
+    declaration: 'export type OfficeConversionBytesRequest = Omit<OfficeConversionRequest, \'output\'>;',
+  },
+  {
     name: 'OfficeConversionFormat',
     declaration: 'export type OfficeConversionFormat = \'pdf\' | \'docx\' | \'odt\' | \'txt\' | \'xlsx\' | \'ods\' | \'csv\' | \'pptx\' | \'odp\';',
   },
@@ -10376,6 +10394,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OfficeExtension',
     declaration: 'export type OfficeExtension = \'doc\' | \'docx\' | \'xls\' | \'xlsx\' | \'ppt\' | \'pptx\';',
+  },
+  {
+    name: 'OfficeFileBytes',
+    declaration: 'export interface OfficeFileBytes {\n    readonly data: Uint8Array;\n    readonly pageCount?: number;\n    readonly missingFonts: string[];\n}',
   },
   {
     name: 'OfficeFileResult',
@@ -10424,6 +10446,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OfficeOutputTarget',
     declaration: 'export interface OfficeOutputTarget {\n    readonly owner: string;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'OfficeRecalculationBytesRequest',
+    declaration: 'export type OfficeRecalculationBytesRequest = Omit<OfficeRecalculationRequest, \'output\'>;',
   },
   {
     name: 'OfficeRecalculationFormat',

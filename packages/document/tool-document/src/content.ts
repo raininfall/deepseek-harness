@@ -49,10 +49,12 @@ export interface OfficeFileValue<Operation extends 'convert' | 'recalculate' = '
   operation: Operation
   /** Canonical absolute input path in the filesystem execution world. */
   path: string
-  /** Absolute path of the temporary output file in the filesystem execution world. */
+  /** Absolute path of the written output file in the filesystem execution world. */
   file: string
   format: OfficeFileFormats[Operation]
   bytes: number
+  /** Whether `file` is a temporary output-store file rather than the destination the call named. */
+  temporary?: boolean
   /** Page count the converter reports for the output. */
   pageCount?: number
   /** Requested font families that were substituted. */
@@ -92,13 +94,16 @@ export function renderImagesContent(value: OfficeRenderValue): ContentBlock[] {
 }
 
 /**
- * Project a conversion or recalculation into its temporary file and the copy instruction.
+ * Project a conversion or recalculation into its output file and, for an output-store file, the copy instruction.
  * @param value - canonical file result.
- * @returns one text block naming the temporary file.
+ * @returns one text block naming the written file.
  */
 export function renderFileContent(value: OfficeFileValue): ContentBlock[] {
   const verb = value.operation === 'convert' ? 'Converted' : 'Recalculated'
   const pages = value.pageCount === undefined ? '' : `, ${value.pageCount} page${value.pageCount === 1 ? '' : 's'}`
+  const guidance = value.temporary === false
+    ? 'The file is written at the requested destination.'
+    : 'Copy this temporary file to its destination with the shell now; it may be deleted after a retention period or to free space, and is deleted when this conversation ends.'
   return [{ type: 'text', text: `${verb} ${value.path} to ${value.format} (${value.bytes} bytes${pages}): ${value.file}\n`
-    + `Copy this temporary file to its destination with the shell now; it may be deleted after a retention period or to free space, and is deleted when this conversation ends.${fontsLine(value.missingFonts)}` }]
+    + `${guidance}${fontsLine(value.missingFonts)}` }]
 }
