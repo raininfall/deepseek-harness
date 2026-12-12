@@ -113,7 +113,7 @@ describe('workspace.picker Factory', () => {
     try {
       await runtime.mount(probeFlowPlugin)
       openMenu()
-      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', ADD])
+      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', ADD, '输入路径…'])
       fireEvent.click(screen.getByRole('menuitem', { name: 'Alpha' }))
       expect(screen.getByRole('status').textContent).toBe(ALPHA)
       expect(screen.queryByRole('menu')).toBeNull()
@@ -157,12 +157,12 @@ describe('workspace.picker Factory', () => {
     const runtime = await bench()
     try {
       openMenu()
-      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha'])
+      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '输入路径…'])
       // A picker package activating later fills the hole; the open menu follows.
       const flow = await runtime.mount(probeFlowPlugin)
-      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', ADD])
+      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', ADD, '输入路径…'])
       await flow.dispose()
-      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha'])
+      expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '输入路径…'])
     } finally {
       await runtime.dispose()
     }

@@ -10,9 +10,9 @@
  * occupant's own create-folder affordance already covers creating one.
  */
 import type { ReactElement, ReactNode, RefObject } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
-  Button, IconFolderCloseRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
+  Button, IconFolderCloseRegular, IconFolderOpenRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   WorkspaceId, WorkspaceSnapshot, WorkspaceView,
@@ -25,6 +25,7 @@ import { distinguishingPathSuffixes } from './path-suffix.ts'
 import css from './WorkspacePicker.module.css'
 
 const ADD_WORKSPACE = '::add-workspace'
+const ADD_BY_PATH = '::add-by-path'
 const VISIBLE_WORKSPACE_ROWS = 6
 
 /** Core flow props: the owner supplies popover control and pick semantics. */
@@ -88,11 +89,14 @@ export function WorkspacePickFlow({
   const [modalError, setModalError] = useState<string | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
+  const [pathFormOpen, setPathFormOpen] = useState(false)
+  const [pathDraft, setPathDraft] = useState('')
+  const pathInputId = useId()
   // One picking interaction at a time: while the flow is open (native chooser
   // pending, browse dialog up) or its pick is being adopted, every other
   // menu action stays disabled — a late outcome must not race a concurrent
   // selection or adoption.
-  const flowBusy = flowOpen || pickingFolder
+  const flowBusy = flowOpen || pickingFolder || pathFormOpen
   useEffect(() => { onBusyChange?.(flowBusy) }, [flowBusy, onBusyChange])
 
   // The occupied hole gates the picking affordance: with no composed flow the
@@ -108,9 +112,12 @@ export function WorkspacePickFlow({
   useEffect(() => {
     if (flowOpen && !flowAvailable) setFlowOpen(false)
   }, [flowOpen, flowAvailable])
-  const addEntries: MenuEntry[] = flowAvailable
-    ? [{ id: ADD_WORKSPACE, label: t('menu.addWorkspace'), icon: <IconPlusOutlineRegular size={16} />, disabled: flowBusy }]
-    : []
+  const addEntries: MenuEntry[] = [
+    ...flowAvailable
+      ? [{ id: ADD_WORKSPACE, label: t('menu.addWorkspace'), icon: <IconPlusOutlineRegular size={16} />, disabled: flowBusy }]
+      : [],
+    { id: ADD_BY_PATH, label: t('menu.addByPath'), icon: <IconFolderOpenRegular size={16} />, disabled: flowBusy },
+  ]
   // With workspaces listed, the add action pins below the scroll region
   // (divider + always visible); otherwise it IS the menu.
   const pinAdd = !addOnly && workspaces.length > 0
@@ -149,18 +156,13 @@ export function WorkspacePickFlow({
       disabled: flowBusy,
     }))
     : addEntries
-  // Nothing listed and nothing to add with (a composition that mounts this
-  // package without any directory-picker): an empty popover would claim a
-  // choice that does not exist, so the anchor gesture shows nothing at all.
-  const menuIsEmpty = !pinAdd && addEntries.length === 0
-
   const closeModal = useCallback((): void => {
     setErrorOpen(false)
     setModalError(null)
   }, [])
 
   /** Adopt a picked directory; failures land in the folder-error dialog (Choose again reopens the flow). */
-  const adoptDirectory = (path: string): Promise<void> =>
+  const adoptDirectory = useCallback((path: string): Promise<void> =>
     createWorkspace({ path }).then((workspace) => {
       setFlowOpen(false)
       onPick(workspace.workspaceId)
@@ -168,7 +170,24 @@ export function WorkspacePickFlow({
       setModalError(reason instanceof Error ? reason.message : String(reason))
       setFlowOpen(false)
       setErrorOpen(true)
+    }), [createWorkspace, onPick])
+
+  const closePathForm = useCallback((): void => {
+    setPathFormOpen(false)
+    setPathDraft('')
+  }, [])
+
+  /** Adopt a typed path through the same route as a picked directory; the Host owns validation. */
+  const submitPath = useCallback((): void => {
+    const path = pathDraft.trim()
+    if (path === '' || pickingFolder) return
+    setPickingFolder(true)
+    void adoptDirectory(path).finally(() => {
+      setPickingFolder(false)
+      setPathFormOpen(false)
+      setPathDraft('')
     })
+  }, [pathDraft, pickingFolder, adoptDirectory])
 
   const openDirectoryFlow = useCallback((): void => {
     onClose()
@@ -186,12 +205,21 @@ export function WorkspacePickFlow({
   // loading status instead of jumping into a flow the arriving list would have
   // made unnecessary; the add-only surface lists nothing and never waits.
   const listSettled = addOnly || workspaceSnapshot.phase === 'ready'
-  const addIsTheOnlyEntry = !pinAdd && listSettled && addEntries.length === 1
+  const soleAddEntry = !pinAdd && listSettled && addEntries.length === 1 ? addEntries[0]?.id : undefined
   // `flowBusy` gates this exactly as it disables the equivalent menu entry: a
-  // pick still being adopted owns the surface until it settles.
+  // pick still being adopted owns the surface until it settles. A lone action
+  // opens its own surface instead of a one-row menu.
   useEffect(() => {
-    if (open && addIsTheOnlyEntry && !flowBusy) openDirectoryFlow()
-  }, [open, addIsTheOnlyEntry, flowBusy, openDirectoryFlow])
+    if (!open || flowBusy || soleAddEntry === undefined) return
+    if (soleAddEntry === ADD_WORKSPACE) {
+      openDirectoryFlow()
+      return
+    }
+    onClose()
+    setErrorOpen(false)
+    setModalError(null)
+    setPathFormOpen(true)
+  }, [open, soleAddEntry, flowBusy, openDirectoryFlow, onClose])
 
   /** Owner side of the flow conversation: adopt keeps the flow open (busy) until the Host answers. */
   const flowOwner: DirectoryFlowOwnerProps = {
@@ -214,13 +242,20 @@ export function WorkspacePickFlow({
       openDirectoryFlow()
       return
     }
+    if (id === ADD_BY_PATH) {
+      onClose()
+      setErrorOpen(false)
+      setModalError(null)
+      setPathFormOpen(true)
+      return
+    }
     onPick(id as WorkspaceId)
-  }, [onPick, openDirectoryFlow])
+  }, [onPick, openDirectoryFlow, onClose])
 
   return (
     <>
       <Menu
-        open={open && !addIsTheOnlyEntry && !menuIsEmpty}
+        open={open && soleAddEntry === undefined}
         anchor={null}
         items={items}
         {...pinAdd ? { footer: addEntries } : {}}
@@ -239,8 +274,46 @@ export function WorkspacePickFlow({
         portal
         anchorRef={anchorRef ?? absentAnchor}
       />
-      {open && !addIsTheOnlyEntry && !menuIsEmpty && workspaceSnapshot.phase === 'pending' && <div className={css.menuStatus} role="status">{t('picker.loading')}</div>}
+      {open && soleAddEntry === undefined && workspaceSnapshot.phase === 'pending' && <div className={css.menuStatus} role="status">{t('picker.loading')}</div>}
       {renderDirectoryFlow(flowOwner)}
+      <Modal
+        open={pathFormOpen}
+        onClose={closePathForm}
+        closeLabel={t('close')}
+        title={t('path.title')}
+        footer={(
+          <>
+            <Button variant="outline" className={css.modalAction} onClick={closePathForm}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              className={css.modalAction}
+              disabled={pathDraft.trim() === '' || pickingFolder}
+              onClick={submitPath}
+            >
+              {t('path.confirm')}
+            </Button>
+          </>
+        )}
+      >
+        <div className={css.pathForm}>
+          <label className={css.pathLabel} htmlFor={pathInputId}>{t('path.label')}</label>
+          <input
+            id={pathInputId}
+            className={css.pathInput}
+            value={pathDraft}
+            disabled={pickingFolder}
+            placeholder={t('path.placeholder')}
+            aria-label={t('path.label')}
+            onChange={(event) => { setPathDraft(event.target.value) }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                submitPath()
+              }
+            }}
+          />
+        </div>
+      </Modal>
       <Modal
         open={errorOpen}
         onClose={closeModal}

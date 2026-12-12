@@ -39,3 +39,32 @@
   flex: none;
   max-width: 75%;
 }
+
+.pathForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pathLabel {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pathInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  outline: none;
+}
+
+.pathInput:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+}
