@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, parseFileAddress, pathPartsOf, relativeDirectoryUnder,
-  relativePathUnder,
-  relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
+  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, isWindowsAbsolutePath, parseFileAddress, pathPartsOf,
+  relativeDirectoryUnder, relativePathUnder, relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
 
 describe('Workspace path helpers', () => {
@@ -42,6 +41,16 @@ describe('Workspace path helpers', () => {
     expect(isAbsoluteWorkspacePath('\\\\server\\share')).toBe(true)
     expect(isAbsoluteWorkspacePath('src/a.ts')).toBe(false)
     expect(isAbsoluteWorkspacePath('')).toBe(false)
+  })
+
+  it('classifies only Windows drive and UNC spellings as Windows absolute paths', () => {
+    expect(isWindowsAbsolutePath('C:\\x\\a.ts')).toBe(true)
+    expect(isWindowsAbsolutePath('C:/x/a.ts')).toBe(true)
+    expect(isWindowsAbsolutePath('\\\\server\\share\\a.ts')).toBe(true)
+    expect(isWindowsAbsolutePath('/a/b')).toBe(false)
+    expect(isWindowsAbsolutePath('C:x')).toBe(false)
+    expect(isWindowsAbsolutePath('src\\a.ts')).toBe(false)
+    expect(isWindowsAbsolutePath('')).toBe(false)
   })
 
   it('resolves relative paths without changing absolute paths', () => {

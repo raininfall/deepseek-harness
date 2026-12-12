@@ -10,6 +10,18 @@ function isWindowsStylePath(value: string): boolean {
 }
 
 /**
+ * Whether a path is absolute in Windows form: a drive root such as `C:\` or `C:/`, or a UNC share such as `\\server\share`.
+ *
+ * Consumers that build paths for a directory outside this Host use this to pick Windows or POSIX
+ * arithmetic; it reads the spelling only and never touches a filesystem.
+ * @param path - the path to classify.
+ * @returns `true` for a Windows absolute path, including UNC.
+ */
+export function isWindowsAbsolutePath(path: string): boolean {
+  return isWindowsStylePath(path)
+}
+
+/**
  * Whether a path is absolute in either spelling the Host accepts: POSIX (`/a/b`) or Windows drive or UNC.
  * @param path - the path to classify.
  * @returns `true` for an absolute path; `false` for a Workspace-relative one.

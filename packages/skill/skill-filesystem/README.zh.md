@@ -53,7 +53,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。指定非本地工具环境的查找会在该环境中通过 `ctx.environments` 读取这两个项目根、其正文及相对资源，而自定义根、用户根与 bundled 根仍留在宿主；环境中的根不会被监视，因此该处的查找每次都会重新发现。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
+项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。项目路径保留会话目录的拼写，因此 Windows 工作区在任何宿主上都使用 Windows 的拼接与父目录规则，隔离 `ctx.fs` 的组合则通过该提供方读取项目根。指定非本地工具环境的查找会在该环境中通过 `ctx.environments` 读取这两个项目根、其正文及相对资源，而自定义根、用户根与 bundled 根仍留在宿主；环境中的根不会被监视，因此该处的查找每次都会重新发现。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`includeUserRoots: false` 只保留项目根与自定义根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
 
 ### 挂载与配置
 
@@ -68,6 +68,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 |---|---|---|
 | `providerName` | `filesystem` | 注册到 `ctx.skills` 的唯一提供方名称 |
 | `includeDefaultRoots` | `true` | 在 `customSkillDirs` 周围包含项目根与用户根 |
+| `includeUserRoots` | `true` | 包含默认根目录时扫描宿主侧用户根（`dshHome` 与 `agentsHome`）；`false` 可避免文件系统属于其他执行世界的提供方在那里探测宿主的配置路径 |
 | `dshHome` | `$DSH_HOME` 或 `~/.dsh` | Harness 配置根目录；扫描其 `skills` 子目录 |
 | `agentsHome` | `$DSH_AGENTS_HOME` 或 `~/.agents` | 为兼容 skill 扫描的共享 agent 配置根目录 |
 | `customSkillDirs` | `[]` | 其他本地 skill 根目录，位于项目根之后、用户根之前 |

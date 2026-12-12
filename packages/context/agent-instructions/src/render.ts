@@ -4,13 +4,13 @@
  * @module @deepseek-ai/dsh-agent-instructions/render
  */
 
-import { basename, dirname, sep } from 'node:path'
 import {
   AGENTS_HOME_ENV,
   DEFAULT_AGENTS_HOME_DISPLAY,
   DEFAULT_DSH_HOME_DISPLAY,
   DSH_HOME_ENV,
 } from '@deepseek-ai/dsh-home-paths'
+import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { InstructionFile, LoadedInstructionFile } from './files.ts'
 
 const SYSTEM_REMINDER_OPEN = '<system-reminder>'
@@ -140,7 +140,22 @@ export function scopeForDisplayPath(displayPath: string): string {
     || displayPath === `$${DSH_HOME_ENV}/${USER_GLOBAL_FILE}`) return USER_GLOBAL_DIRECTORY
   if (displayPath === `${DEFAULT_AGENTS_HOME_DISPLAY}/${USER_GLOBAL_FILE}`
     || displayPath === `$${AGENTS_HOME_ENV}/${USER_GLOBAL_FILE}`) return AGENTS_GLOBAL_DIRECTORY
-  return dirname(displayPath)
+  return displayDirectory(displayPath)
+}
+
+/**
+ * The directory of a model-facing instruction path, reading either separator.
+ *
+ * Display paths are project-relative, so they carry the Session directory's separators rather
+ * than this Host's: a Windows workspace keeps backslashes on a POSIX host. The root directory is
+ * `.`, as {@link scopeForDisplayPath} records it.
+ * @param displayPath - project-relative or user-global instruction path.
+ * @returns the containing directory, or `.` for a root-level file.
+ */
+function displayDirectory(displayPath: string): string {
+  const { directory } = pathPartsOf(displayPath)
+  const trimmed = directory.replace(/[/\\]+$/u, '')
+  return trimmed === '' ? '.' : trimmed
 }
 
 /**
@@ -182,7 +197,8 @@ const RESERVED_SCOPE_DIRECTORIES: ReadonlySet<string> = new Set(USER_GLOBAL_DIRE
 export function escapeProjectDisplayPath(relativePath: string): string {
   const separatorIndex = relativePath.search(/[\\/]/)
   const first = separatorIndex < 0 ? relativePath : relativePath.slice(0, separatorIndex)
-  return RESERVED_SCOPE_DIRECTORIES.has(first) ? `.${sep}${relativePath}` : relativePath
+  const separator = separatorIndex < 0 ? '/' : relativePath.charAt(separatorIndex)
+  return RESERVED_SCOPE_DIRECTORIES.has(first) ? `.${separator}${relativePath}` : relativePath
 }
 
 const SCOPE_SEPARATOR = '\u0000'
@@ -208,7 +224,7 @@ export function candidateScopeKey(directory: string, candidateName: string): str
  * @returns the scope key pairing the file's directory with its name.
  */
 export function instructionScopeKey(displayPath: string): string {
-  return candidateScopeKey(scopeForDisplayPath(displayPath), basename(displayPath))
+  return candidateScopeKey(scopeForDisplayPath(displayPath), pathPartsOf(displayPath).name)
 }
 
 /**

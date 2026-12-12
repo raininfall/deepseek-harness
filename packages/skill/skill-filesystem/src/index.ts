@@ -13,7 +13,8 @@
 
 import { access, lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import hostPath from 'node:path'
+import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
 import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
@@ -24,6 +25,7 @@ import { parse as parseYaml } from 'yaml'
 import type { FileSystem, FsDirEntry, FsTarget } from '@deepseek-ai/dsh-fs'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { canonicalizeWatchPath, resolveAgentsHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { isWindowsAbsolutePath } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   BUNDLED_SKILL_RANK,
   isSkillName,
@@ -56,6 +58,8 @@ export interface Config {
   providerName?: string
   /** Whether project and user roots are included around custom roots. */
   includeDefaultRoots?: boolean
+  /** Whether the host-plane user roots (`dshHome` and `agentsHome`) are scanned when default roots are included. */
+  includeUserRoots?: boolean
   /** DeepSeek Harness config root. Defaults to `$DSH_HOME` or `~/.dsh`. */
   dshHome?: string
   /** Shared agent config root. Defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
@@ -81,6 +85,7 @@ export interface Config {
 export const Config: Schema<Config> = z.object({
   providerName: z.string().min(1).default('filesystem'),
   includeDefaultRoots: z.boolean().default(true),
+  includeUserRoots: z.boolean().default(true),
   dshHome: z.string(),
   agentsHome: z.string(),
   customSkillDirs: z.array(z.string()).default([]),
@@ -158,10 +163,26 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 }
 
+/** The `node:path` API for one path's own spelling. */
+type DirectoryPathApi = typeof posix
+
+/**
+ * Select the path arithmetic that matches a directory's spelling.
+ *
+ * Project roots are joined below the Session's directory, which keeps its own dialect when the
+ * workspace belongs to another execution world.
+ * @param directory - an absolute directory path.
+ * @returns the Windows API for a drive or UNC spelling, the POSIX API otherwise.
+ */
+function pathApiFor(directory: string): DirectoryPathApi {
+  return isWindowsAbsolutePath(directory) ? win32 : posix
+}
+
 /** Provider that maps local project/user skill roots into `ctx.skills`. */
 export class FileSystemSkillProvider implements SkillProvider {
   readonly name: string
   private readonly includeDefaultRoots: boolean
+  private readonly includeUserRoots: boolean
   private readonly dshHome: string
   private readonly agentsHome: string
   private readonly customSkillDirs: string[]
@@ -177,9 +198,10 @@ export class FileSystemSkillProvider implements SkillProvider {
   ) {
     this.name = config.providerName ?? 'filesystem'
     this.includeDefaultRoots = config.includeDefaultRoots ?? true
+    this.includeUserRoots = config.includeUserRoots ?? true
     this.dshHome = resolveDshHome(config.dshHome)
     this.agentsHome = resolveAgentsHome(config.agentsHome)
-    this.customSkillDirs = (config.customSkillDirs ?? []).map(root => resolve(root))
+    this.customSkillDirs = (config.customSkillDirs ?? []).map(root => hostPath.resolve(root))
     this.watchManager = new SkillWatchManager(ctx, control.invalidate, resolveWatchConfig(config))
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
     // The environment bundled root is a default root: an isolated provider
@@ -187,7 +209,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     // re-discover the app's bundled skills under its own provider name.
     const bundledSkillDir = config.bundledSkillDir
       ?? (this.includeDefaultRoots ? process.env.DSH_BUNDLED_SKILL_DIR : undefined)
-    this.bundledSkillDir = bundledSkillDir === undefined ? undefined : resolve(bundledSkillDir)
+    this.bundledSkillDir = bundledSkillDir === undefined ? undefined : hostPath.resolve(bundledSkillDir)
     ctx.inject(['environments'], (scope) => {
       this.environmentFiles = { environments: scope.environments, files: new EnvironmentFiles(scope.environments) }
       // One registry provides `environments` at a time, so its unload clears its own files.
@@ -287,18 +309,19 @@ export class FileSystemSkillProvider implements SkillProvider {
   private async roots(cwd: string | undefined, environment: string | undefined): Promise<SkillRoot[]> {
     const roots: SkillRoot[] = []
     if (this.includeDefaultRoots && cwd !== undefined) {
-      const projectRoot = await findProjectRoot(resolve(cwd), this.files(false, environment))
+      const paths = pathApiFor(cwd)
+      const projectRoot = await findProjectRoot(paths.resolve(cwd), this.files(false, environment))
       const place = environment === undefined ? { projectRoot } : { projectRoot, environment }
       roots.push(
-        { path: join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, ...place },
-        { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, ...place },
+        { path: paths.join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, ...place },
+        { path: paths.join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, ...place },
       )
     }
     roots.push(...this.customSkillDirs.map(path => ({ path, source: 'custom' as const, rank: CUSTOM_RANK })))
-    if (this.includeDefaultRoots) {
+    if (this.includeDefaultRoots && this.includeUserRoots) {
       roots.push(
-        { path: join(this.dshHome, 'skills'), source: 'user-dsh', rank: USER_DSH_RANK, skipSystem: true },
-        { path: join(this.agentsHome, 'skills'), source: 'user-agents', rank: USER_AGENTS_RANK },
+        { path: hostPath.join(this.dshHome, 'skills'), source: 'user-dsh', rank: USER_DSH_RANK, skipSystem: true },
+        { path: hostPath.join(this.agentsHome, 'skills'), source: 'user-agents', rank: USER_AGENTS_RANK },
       )
     }
     if (this.bundledSkillDir !== undefined) {
@@ -378,7 +401,7 @@ class SkillWatchManager {
 
   observeHostMutation(path: string): void {
     if (this.closing) return
-    const normalized = resolve(path)
+    const normalized = hostPath.resolve(path)
     if (![...this.roots.values()].some(state => isPotentialSkillPath(state.root, normalized))) return
     this.invalidate()
   }
@@ -600,7 +623,7 @@ class SkillWatchManager {
     event: SkillWatchEvent,
     path: string,
   ): void {
-    const target = resolve(path)
+    const target = hostPath.resolve(path)
     if (this.closing || !isRelevantWatchEvent({ ...state.root, path: mode.anchor }, event, target)) return
     this.queueInvalidation()
     if (target === mode.anchor && event === 'unlinkDir') {
@@ -686,18 +709,18 @@ async function resolveRootWatchMode(root: string, followSymlinks: boolean): Prom
         const preserveRootLink = candidate === root
           && !followSymlinks
           && (await lstat(candidate)).isSymbolicLink()
-        const anchor = preserveRootLink ? resolve(candidate) : await canonicalizeWatchPath(candidate)
+        const anchor = preserveRootLink ? hostPath.resolve(candidate) : await canonicalizeWatchPath(candidate)
         if (candidate === root) return { kind: 'root', anchor }
-        const firstSegment = relative(candidate, root).split(sep)[0]
+        const firstSegment = hostPath.relative(candidate, root).split(hostPath.sep)[0]
         /* v8 ignore next -- candidate is a strict ancestor of root. */
         if (firstSegment === undefined || firstSegment.length === 0) return { kind: 'root', anchor }
-        return { kind: 'ancestor', anchor, nextPath: join(anchor, firstSegment) }
+        return { kind: 'ancestor', anchor, nextPath: hostPath.join(anchor, firstSegment) }
       }
     } catch (error) {
       /* v8 ignore next -- Non-absence stat failures are platform/permission-specific and propagate as incomplete discovery. */
       if (!isAbsentPathError(error)) throw error
     }
-    const parent = dirname(candidate)
+    const parent = hostPath.dirname(candidate)
     /* v8 ignore next -- Traversal reaches the existing filesystem root before this fallback. */
     if (parent === candidate) return { kind: 'ancestor', anchor: candidate, nextPath: root }
     candidate = parent
@@ -739,10 +762,11 @@ function isPotentialSkillPath(root: SkillRoot, path: string): boolean {
 }
 
 function containedSegments(root: string, path: string): string[] | undefined {
-  const child = relative(root, path)
+  const paths = pathApiFor(root)
+  const child = paths.relative(root, path)
   if (child.length === 0) return []
-  if (child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)) return undefined
-  return child.split(sep)
+  if (child === '..' || child.startsWith(`..${paths.sep}`) || paths.isAbsolute(child)) return undefined
+  return child.split(paths.sep)
 }
 
 /** The local file tool behind an observation; a call bound to a non-local environment observed that environment's files. */
@@ -794,7 +818,7 @@ async function discoverRoot(
     if (root.skipSystem && entry.name === '.system') continue
     let locator: LocalLocator | undefined
     if (entry.type === 'directory') {
-      locator = { path: join(entry.path, 'SKILL.md'), directory: entry.path, ...place }
+      locator = { path: pathApiFor(entry.path).join(entry.path, 'SKILL.md'), directory: entry.path, ...place }
     } else if (entry.type === 'file' && entry.name.endsWith('.md')) {
       locator = { path: entry.path, directory: root.path, ...place }
     }
@@ -854,7 +878,7 @@ async function listSkillRootEntriesFromNode(root: SkillRoot, ctx: Context): Prom
 
   const result: SkillRootEntry[] = []
   for (const entry of entries) {
-    const path = join(root.path, entry.name)
+    const path = hostPath.join(root.path, entry.name)
     const type = await nodeEntryKind(path, entry, ctx)
     result.push({ name: entry.name, type: type ?? 'other', path })
   }
@@ -1013,12 +1037,13 @@ function findClosingFrontmatter(raw: string, start: number): { start: number; bo
 }
 
 async function findProjectRoot(cwd: string, fs: SkillFileSystem | undefined): Promise<string> {
+  const paths = pathApiFor(cwd)
   let current = cwd
   while (true) {
-    if (await pathExists(join(current, '.git'), fs)) {
+    if (await pathExists(paths.join(current, '.git'), fs)) {
       return current
     }
-    const parent = dirname(current)
+    const parent = paths.dirname(current)
     if (parent === current) return cwd
     current = parent
   }

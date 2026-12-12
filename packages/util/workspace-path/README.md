@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Browser-safe path helpers shared by Workspace-facing client and controller packages. The package joins Workspace-relative paths, abbreviates POSIX home directories, derives Workspace titles, splits a path into its directories and final segment for display, and owns the `dsh-resource://file/…` address grammar that names a workspace file across the Sidebar and the resource model. It also reads paths against a root: `relativizeToCwd` removes the prefix for display, `relativePathUnder` returns what an absolute path spells below a root, and `relativeDirectoryUnder` names an absolute directory as a tree keys one, normalizing separators and `.` segments. It has no Cordis service or runtime state.
+Browser-safe path helpers shared by Workspace-facing client and controller packages. The package joins Workspace-relative paths, abbreviates POSIX homes, derives Workspace titles, splits paths for display, and owns the `dsh-resource://file/…` address grammar naming a workspace file across the Sidebar and resource model. It reads paths against a root through `relativizeToCwd`, `relativePathUnder`, and `relativeDirectoryUnder`, and `isWindowsAbsolutePath` recognizes a Windows drive or UNC spelling for consumers building paths in another execution world. It has no Cordis service or runtime state.
 
 ## Table of Contents
 

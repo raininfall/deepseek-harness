@@ -53,7 +53,7 @@ Default roots are scanned in this provider's rank order:
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. A lookup that names a non-local tool environment reads both project roots, their bodies, and their relative resources in that environment through `ctx.environments`, while the custom, user, and bundled roots stay on the host; the environment's roots are not watched, so a lookup there rediscovers them. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
+The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. Project paths keep the session directory's spelling, so a Windows workspace uses Windows joins and parents on any host, and a composition that isolates `ctx.fs` reads the project roots through that provider. A lookup that names a non-local tool environment reads both project roots, their bodies, and their relative resources in that environment through `ctx.environments`, while the custom, user, and bundled roots stay on the host; the environment's roots are not watched, so a lookup there rediscovers them. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots, and `includeUserRoots: false` keeps only the project and custom rows; `bundledSkillDir` adds a bundled root at rank 600.
 
 ### Mount and configure
 
@@ -68,6 +68,7 @@ Load the plugin alongside the skill registry; it requires `ctx.skills`.
 |---|---|---|
 | `providerName` | `filesystem` | Unique provider name registered on `ctx.skills` |
 | `includeDefaultRoots` | `true` | Include project and user roots around `customSkillDirs` |
+| `includeUserRoots` | `true` | Scan the host-plane user roots (`dshHome` and `agentsHome`) when default roots are included; `false` keeps a provider whose filesystem belongs to another execution world from probing Host configuration paths there |
 | `dshHome` | `$DSH_HOME` or `~/.dsh` | Harness config root; its `skills` subdirectory is scanned |
 | `agentsHome` | `$DSH_AGENTS_HOME` or `~/.agents` | Shared agent config root scanned for compatible skills |
 | `customSkillDirs` | `[]` | Additional local skill roots, after project roots and before user roots |
