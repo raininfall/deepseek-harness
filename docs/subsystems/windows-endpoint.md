@@ -103,6 +103,8 @@ The filesystem, shell, and subprocess seams are transport-agnostic, so remote fi
 
 The shipped presets mount `tool-pwsh` only when the harness process runs on Windows, because a PowerShell tool beside a POSIX shell would duplicate the shell surface. A deployment whose host is not Windows therefore enables that tool row in its own composition; otherwise the endpoint serves `ctx.shell` with no tool able to call it.
 
+Worktree rows stay out of a remote preset. [`dsh-experimental-worktree`](../../packages/experimental/worktree/README.md) allocates its pool with a Host Node child, confines Git through the Host sandbox, and then moves the Session directory, so a workspace path that names another machine cannot reach that pipeline. Run Git through the remote shell instead; [the package's known limitations](../../packages/experimental/worktree/README.md#known-limitations-and-deferred-work) state the same boundary.
+
 The Session's working directory is the remote workspace path, so a host accepts an absolute path in either spelling there: the session header, the working-directory service, the persistence readers, and the sandbox policy all accept a POSIX path, a Windows drive path, or a UNC share. Consumers that join host paths onto the Session directory are not remote-aware yet — the agent-instruction loader walks up to a `.git` marker, and project-skill discovery does the same — so a deployment keeps those rows unmounted. `permission-presets` refuses a shell provider without a `sandboxMode`, which the endpoint's unconfined executor has, so a deployment using it omits that row.
 
 <a id="deployment"></a>

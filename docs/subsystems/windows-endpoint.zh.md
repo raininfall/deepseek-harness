@@ -103,6 +103,8 @@ filesystem、shell 与 subprocess seam 与 transport 无关，因此远端文件
 
 随发布附带的 preset 只在 harness 进程运行于 Windows 时挂载 `tool-pwsh`，因为 POSIX shell 旁边的 PowerShell 工具会重复 shell 表面。宿主机不是 Windows 的部署因此要在自己的组合里启用该行；否则端点提供了 `ctx.shell`，却没有工具能调用它。
 
+远端 preset 不挂载 worktree 行。[`dsh-experimental-worktree`](../../packages/experimental/worktree/README.zh.md) 用一个宿主 Node 子进程分配 worktree 池，通过宿主沙箱约束 Git，然后移动会话目录，因此指向另一台机器的 workspace 路径无法进入这条链路。请改用远端 shell 运行 Git；[该包的已知限制](../../packages/experimental/worktree/README.zh.md#known-limitations-and-deferred-work)记录了同一边界。
+
 Session 的工作目录就是远端 workspace 路径，因此宿主机在该处接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略都接受 POSIX 路径、Windows 盘符路径或 UNC 共享。把宿主路径拼到 Session 目录上的消费者尚未感知远端——agent 指令加载器会向上查找 `.git` 标记，项目 skill 发现同理——因此部署方保持这些行不挂载。`permission-presets` 拒绝没有 `sandboxMode` 的 shell provider，而端点的 executor 不受约束，所以使用它的部署会省略该行。
 
 <a id="deployment"></a>
