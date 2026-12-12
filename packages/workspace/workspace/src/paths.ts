@@ -6,7 +6,13 @@
 import { realpath } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 
-/** Whether two paths name the same directory in a non-host execution world (separator and case rules). */
+/**
+ * Whether two paths name the same directory in a non-host execution world, comparing separators and,
+ * for a Windows spelling, case.
+ * @param left - one absolute directory path.
+ * @param right - the other absolute directory path.
+ * @returns true when both spellings name the same directory.
+ */
 export function sameExecutionWorldDirectory(left: string, right: string): boolean {
   const normalize = (value: string): string => value.replace(/[\\/]+/gu, '/').replace(/\/+$/u, '')
   const a = normalize(left)

@@ -71,6 +71,7 @@ export const Config: z<Config> = z.object({
   }).description('Entry mounted for the browse interaction; absent mounts the built-in browse backend.'),
 })
 
+/** Package name of each directory-picker interaction the resolver can mount. */
 export const BACKEND_PACKAGES: Record<DirectoryPickerBackendKind, string> = {
   native: '@deepseek-ai/dsh-host-directory-picker-native',
   browse: '@deepseek-ai/dsh-host-directory-picker-browse',
