@@ -12,12 +12,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Group from '@deepseek-ai/cordis-plugin-group'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { mountLocalActivations, startPreparedActivation } from './local-activation.ts'
@@ -40,6 +42,7 @@ async function setupPresetHost(
   ctx.baseUrl = pathToFileURL(FIXTURES).href + '/'
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
+  ctx.loader.builtins.group = Group
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
   await ctx.plugin(SubagentRuntime)
@@ -78,6 +81,38 @@ describe('a child agent composed in-process', () => {
 
     const childRequest = adapter.requests.at(-1)
     expect(childRequest?.tools?.map(tool => tool.name)).toEqual(['preset_only'])
+    await run.dispose()
+  })
+
+  it('runs a child with the isolated execution world of its parent preset', async () => {
+    const { ctx } = await setupPresetHost()
+    await ctx.agentPresets.register({
+      id: 'world',
+      plugins: [{
+        name: 'cordis:group',
+        group: true,
+        isolate: { fs: true },
+        config: [
+          { name: pathToFileURL(join(FIXTURES, 'plugins/realm-fs.js')).href },
+          { name: pathToFileURL(join(FIXTURES, 'plugins/realm-tool.js')).href },
+        ],
+      }],
+    })
+    const handle = await ctx.agents.create({
+      sessionId: brandString<SessionId>('world-parent'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      setup: async (agentCtx: Context) => { await ctx.agentPresets.mount(agentCtx, 'world') },
+    })
+
+    const run = await startPreparedActivation(spawnRequest(handle.agent), {})
+    await run.result
+    const child = run.localAgent
+    const probe = ctx.tools.getAll(child).find(tool => tool.name === 'realm_probe')
+    expect(probe).toBeDefined()
+    // The registry entry's own context resolves the preset realm; the child's ordinary
+    // Context lookup still selects the Host realm, which this harness leaves without fs.
+    expect(await probe!.execute({}, {} as ToolRunContext)).toBe('realm')
+    expect(child.ctx.get('fs')).toBeUndefined()
     await run.dispose()
   })
 
