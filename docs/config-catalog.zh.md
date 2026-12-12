@@ -285,6 +285,13 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Agent preset a Session starts under when its create request names none, keyed by the
+   * workspace directory it starts in. A directory matches a key when it equals the key or
+   * descends from it, and the longest matching key wins; an unmapped directory keeps the
+   * configured default preset. A request that names a preset always wins.
+   */
+  readonly presetByWorkspace?: Record<string, string>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->

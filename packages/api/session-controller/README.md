@@ -108,6 +108,9 @@ A successful `selectModel` response acknowledges the recorded Session selection 
 | Field | Default | Meaning |
 |---|---:|---|
 | `listWorkSliceMs` | `16` | Positive integral list-work time slice in milliseconds; checks occur between complete rows |
+| `presetByWorkspace` | `{}` | Agent preset a Session starts under when its create request names none, keyed by the workspace directory; the directory matches a key when it equals or descends from it, and the longest key wins |
+
+A create request that names a preset always wins over `presetByWorkspace`, and an unmapped directory keeps the Agent preset registry's configured default. This lets one deployment start sessions in a chosen directory under a different execution world, such as the [Windows execution endpoint](../../../docs/subsystems/windows-endpoint.md) composition, without asking the Client to choose a preset.
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-api-session-controller) is the exhaustive source for accepted fields and their JSDoc.
 

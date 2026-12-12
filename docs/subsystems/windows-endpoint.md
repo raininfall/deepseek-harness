@@ -26,6 +26,50 @@ Extensions carry other request families beside the process primitives. [`dsh-fs-
 
 `glob` and `grep` run the packaged ripgrep binary, whose path belongs to the harness host, so a remote-process composition names that machine's executable through `dsh-tool-fs-search`'s `ripgrepPath`. The subprocess provider rejects a `'pipe'` standard input and a separate control channel, which leaves an LSP server and a persistent shell on the host until the endpoint gains a runtime input and terminal primitive.
 
+## Scoping the endpoint to selected workspaces
+
+A deployment that also runs local sessions mounts the endpoint providers inside an Agent preset rather than at the composition root. One group row isolates the `endpoint`, `fs`, `shell`, and `subprocess` services for the rows inside it, so the tools in that group run on the Windows machine while every session under another preset keeps the host providers. [`dsh-api-session-controller`](../../packages/api/session-controller/README.md) then selects that preset for sessions created in the configured directories.
+
+```yaml
+- id: session-controller
+  name: '@deepseek-ai/dsh-api-session-controller'
+  config:
+    presetByWorkspace:
+      C:\projects\workspace: windows
+- insert:
+    - id: preset-windows
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: windows
+        name: Windows workspace
+        plugins:
+          - id: remote-world
+            name: cordis:group
+            group: true
+            isolate: { endpoint: true, fs: true, shell: true, subprocess: true }
+            config:
+              - id: endpoint
+                name: '@deepseek-ai/dsh-endpoint'
+                config: { host: 127.0.0.1, port: 3082, secret: <secret> }
+              - id: files
+                name: '@deepseek-ai/dsh-fs-endpoint'
+                config: { allowedRoots: ['C:\projects\workspace'] }
+              - id: shell-executor
+                name: '@deepseek-ai/dsh-pwsh-endpoint'
+                config: { cwd: 'C:\projects\workspace' }
+              - id: processes
+                name: '@deepseek-ai/dsh-subprocess-endpoint'
+              - id: tool-pwsh
+                name: '@deepseek-ai/dsh-tool-pwsh'
+              - id: tool-fs
+                name: '@deepseek-ai/dsh-tool-fs'
+              - id: tool-fs-search
+                name: '@deepseek-ai/dsh-tool-fs-search'
+                config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+```
+
+The preset's other rows — persona, context, goals, delegation, and the remaining tools that open no file or process — stay outside the group. Keep the agent-instruction and project-skill rows out of a remote preset: both join host paths onto the Session directory. A session already running in another preset is unaffected, and `presetByWorkspace` never overrides a preset the create request names.
+
 ## Filesystem identity and allowed roots
 
 A filesystem target key is the canonical remote Windows path. The provider resolves it on the machine that owns the file, compares roots case-insensitively and on path boundaries, and returns `FS_SANDBOX_DENIED` for a target outside every configured allowed root. Roots are canonicalized remotely on first use, so a root configured as a junction authorizes its real directory. Every target-taking operation re-checks the boundary; the helper is not trusted to enforce it.

@@ -26,6 +26,50 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 `glob` 与 `grep` 运行打包的 ripgrep 二进制，其路径属于 Harness 宿主机，因此远端进程组合通过 `dsh-tool-fs-search` 的 `ripgrepPath` 指定那台机器的可执行文件。subprocess provider 拒绝 `'pipe'` 标准输入与独立的 control 通道，因此在端点获得运行时输入与终端原语之前，LSP server 与常驻 shell 仍留在宿主机。
 
+## 把端点限定到指定工作空间
+
+同时运行本地会话的部署把端点 provider 挂在 Agent preset 里，而不是组合的根上。一个 group 行给其中的行隔离 `endpoint`、`fs`、`shell` 与 `subprocess` 服务，于是该组内的工具在 Windows 机器上运行，其他 preset 下的会话继续使用宿主 provider。[`dsh-api-session-controller`](../../packages/api/session-controller/README.zh.md) 再用 `presetByWorkspace` 为在指定目录创建的会话选择该 preset。
+
+```yaml
+- id: session-controller
+  name: '@deepseek-ai/dsh-api-session-controller'
+  config:
+    presetByWorkspace:
+      C:\projects\workspace: windows
+- insert:
+    - id: preset-windows
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: windows
+        name: Windows workspace
+        plugins:
+          - id: remote-world
+            name: cordis:group
+            group: true
+            isolate: { endpoint: true, fs: true, shell: true, subprocess: true }
+            config:
+              - id: endpoint
+                name: '@deepseek-ai/dsh-endpoint'
+                config: { host: 127.0.0.1, port: 3082, secret: <secret> }
+              - id: files
+                name: '@deepseek-ai/dsh-fs-endpoint'
+                config: { allowedRoots: ['C:\projects\workspace'] }
+              - id: shell-executor
+                name: '@deepseek-ai/dsh-pwsh-endpoint'
+                config: { cwd: 'C:\projects\workspace' }
+              - id: processes
+                name: '@deepseek-ai/dsh-subprocess-endpoint'
+              - id: tool-pwsh
+                name: '@deepseek-ai/dsh-tool-pwsh'
+              - id: tool-fs
+                name: '@deepseek-ai/dsh-tool-fs'
+              - id: tool-fs-search
+                name: '@deepseek-ai/dsh-tool-fs-search'
+                config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+```
+
+preset 的其他行——persona、上下文、目标、委派，以及不打开文件或进程的其余工具——留在组外。远端 preset 里不要放 agent 指令与项目 skill 这两行：它们都会把宿主路径拼到 Session 目录上。已在其他 preset 中运行的会话不受影响，`presetByWorkspace` 也绝不会覆盖创建请求显式指定的 preset。
+
 ## 文件系统身份与 allowed roots
 
 文件系统 target key 是远端规范 Windows 路径。Provider 在拥有文件的机器上解析它，以不区分大小写、按路径边界的方式比较 root，并对位于所有已配置 allowed root 之外的 target 返回 `FS_SANDBOX_DENIED`。Root 在首次使用时于远端规范化，因此以 junction 形式配置的 root 会授权其真实目录。每个接收 target 的操作都会再次检查边界；不信任 helper 执行该边界。

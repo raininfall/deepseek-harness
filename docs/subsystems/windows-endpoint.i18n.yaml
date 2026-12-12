@@ -14,6 +14,9 @@
 /windows-execution-endpoint/shared-connection-and-providers:
   en: 19e97f89c4288d50
   zh: d476ba1414406ff3
+/windows-execution-endpoint/scoping-the-endpoint-to-selected-workspaces:
+  en: c6bca4965af1d22f
+  zh: 01c5e26298c868bd
 /windows-execution-endpoint/filesystem-identity-and-allowed-roots:
   en: 63466df66efdec49
   zh: 178fe3239a9233fb

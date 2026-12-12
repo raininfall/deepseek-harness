@@ -81,6 +81,41 @@ describe('Session creation failures', () => {
     await ctx.fiber.dispose()
   })
 
+  it('starts under the preset configured for the request directory', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [] } as never)
+    const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('session-preset')))
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default', {
+      '/workspace': 'windows',
+    })
+
+    await controller.create({ cwd: '/workspace/sub' })
+
+    expect(createSession.mock.calls[0]?.[0]?.agentPreset).toBe('windows')
+    await ctx.fiber.dispose()
+  })
+
+  it('prefers a requested preset and leaves an unmapped directory to the default', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [] } as never)
+    let minted = 0
+    const createSession = vi.fn(async (request: ApiSessionCreateRequest): Promise<ApiSessionCreated> => {
+      minted += 1
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>(`session-requested-${minted}`), meta: { cwd: request.cwd } })
+      return { agent: { id: session.id, session, status: 'idle', ctx } as Agent, agentPreset: undefined }
+    })
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default', {
+      '/workspace': 'windows',
+    })
+
+    await controller.create({ cwd: '/workspace', agentPreset: 'standard' })
+    expect(createSession.mock.calls[0]?.[0]?.agentPreset).toBe('standard')
+
+    await controller.create({ cwd: '/elsewhere' })
+    expect(createSession.mock.calls[1]?.[0]).not.toHaveProperty('agentPreset')
+    await ctx.fiber.dispose()
+  })
+
   it('maps missing Workspaces and attachment failures', async () => {
     const missing = await baseContext()
     missing.provide('workspaceRegistry', { get: () => undefined, list: () => [] } as never)

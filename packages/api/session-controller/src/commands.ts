@@ -7,6 +7,7 @@ import { modelAvailable } from './catalog.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { relativePathUnder } from '@deepseek-ai/dsh-util-workspace-path'
 import type { Agent, ModelSelection as AgentModelSelection } from '@deepseek-ai/dsh-agent'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type {
@@ -108,6 +109,7 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
+    private readonly presetByWorkspace: Readonly<Record<string, string>> = {},
   ) {}
 
   /**
@@ -130,12 +132,13 @@ export class SessionCommandController {
       }
     }
     const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    const agentPreset = request.agentPreset ?? presetForWorkspace(cwd, this.presetByWorkspace)
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         cwd,
-        ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
+        ...(agentPreset === undefined ? {} : { agentPreset }),
         reusable: sessionId => !this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
           && (workspace === undefined || workspace.sessionIds.includes(sessionId)),
       })
@@ -624,4 +627,35 @@ function resolvePromptFileReceipts(
     return attachment
   })
   return { content: resolved, receiptIds: [...receiptIds] }
+}
+
+/** Whether a workspace key names this directory, comparing a Windows-style key case-insensitively. */
+function isSameDirectory(root: string, directory: string): boolean {
+  return /^[A-Za-z]:|^\\\\/u.test(root)
+    ? root.toLowerCase() === directory.toLowerCase()
+    : root === directory
+}
+
+/**
+ * Select the preset configured for one Session directory.
+ *
+ * A key matches the directory when they name the same directory or the directory descends from the
+ * key; the longest matching key wins, so a nested workspace can override its parent. Keys and the
+ * directory are compared after trimming trailing separators, with a Windows-style key compared
+ * case-insensitively.
+ * @param directory - the Session's starting directory.
+ * @param presets - configured directory-to-preset map.
+ * @returns the preset id, or undefined when no key matches.
+ */
+export function presetForWorkspace(directory: string, presets: Readonly<Record<string, string>>): string | undefined {
+  const normalized = directory.replace(/[\\/]+$/u, '').replace(/\\/gu, '/')
+  let best: { readonly length: number; readonly preset: string } | undefined
+  for (const [key, preset] of Object.entries(presets)) {
+    const root = key.replace(/[\\/]+$/u, '').replace(/\\/gu, '/')
+    if (root.length === 0) continue
+    const matches = isSameDirectory(root, normalized) || relativePathUnder(root, normalized) !== undefined
+    if (!matches) continue
+    if (best === undefined || root.length > best.length) best = { length: root.length, preset }
+  }
+  return best?.preset
 }
