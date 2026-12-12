@@ -22,8 +22,8 @@
  * @module @deepseek-ai/dsh-sandbox-policy
  */
 
-import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { z as zod } from 'zod'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -36,9 +36,9 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 
 export { SANDBOX_MODES, setSandboxMode } from './session-mode.ts'
 
-/** Whether a path is usable as an execution-world grant: absolute and free of NUL bytes. */
+/** Whether a path is usable as an execution-world grant: absolute in either spelling and free of NUL bytes. */
 function isExecutionWorldPath(path: string): boolean {
-  return isAbsolute(path) && !path.includes('\0')
+  return isAbsoluteWorkspacePath(path) && !path.includes('\0')
 }
 
 /**
@@ -51,7 +51,7 @@ function isExecutionWorldPath(path: string): boolean {
 function resolveAdditionalWritableRoots(roots: readonly string[] | undefined): readonly string[] | undefined {
   if (roots === undefined || roots.length === 0) return undefined
   for (const root of roots) {
-    if (!isAbsolute(root) || root.includes('\0')) {
+    if (!isAbsoluteWorkspacePath(root) || root.includes('\0')) {
       throw new Error('sandbox-policy: writable directories must be absolute execution-world paths without NUL bytes')
     }
   }

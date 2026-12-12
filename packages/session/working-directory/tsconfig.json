@@ -12,7 +12,16 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../core/agent"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../core/system-prompt"
     },
     {
       "path": "../../fs/fs"
@@ -21,19 +30,13 @@
       "path": "../../llm/llm"
     },
     {
-      "path": "../../core/session"
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../util/workspace-path"
     },
     {
       "path": "../session-projection"
-    },
-    {
-      "path": "../../core/system-prompt"
-    },
-    {
-      "path": "../../../vendor/schemastery"
-    },
-    {
-      "path": "../../util/error"
     }
   ]
 }

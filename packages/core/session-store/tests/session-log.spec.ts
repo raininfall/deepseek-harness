@@ -79,6 +79,8 @@ describe('validateSessionLog', () => {
 
     it.each([
       { name: 'unseeded log', header: {}, events: [turnStart()], cut: 0 },
+      { name: 'Windows drive cwd', header: { cwd: 'C:\\projects\\workspace' }, events: [turnStart()], cut: 0 },
+      { name: 'Windows UNC cwd', header: { cwd: '\\\\server\\share' }, events: [turnStart()], cut: 0 },
       { name: 'seeded log ending at its cut', header: { isSeeded: true }, events: [turnStart()], cut: 1 },
       { name: 'seeded log with a marked cut', header: { isSeeded: true }, events: [turnStart(), inheritedMarker(1)], cut: 1 },
     ])('accepts a valid $name that Session construction accepts', async (valid) => {

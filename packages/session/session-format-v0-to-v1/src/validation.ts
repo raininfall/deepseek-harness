@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   SessionFormatError,
   SessionFormatUnsupportedMigrationError,
@@ -52,7 +52,7 @@ export function assertReleasedSessionFormatHeader(header: SessionFormatHeader, v
       throw new SessionFormatError(`format v${version} header ${key} must be a string`)
     }
   }
-  if (typeof record['cwd'] === 'string' && !isAbsolute(record['cwd'])) {
+  if (typeof record['cwd'] === 'string' && !isAbsoluteWorkspacePath(record['cwd'])) {
     throw new SessionFormatError(`format v${version} header cwd must be absolute`)
   }
   if (record['origin'] !== undefined && record['origin'] !== 'subagent') {

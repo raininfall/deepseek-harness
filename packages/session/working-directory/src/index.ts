@@ -3,8 +3,8 @@
  * @module @deepseek-ai/dsh-working-directory
  */
 
-import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -118,13 +118,13 @@ export class WorkingDirectoryService extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
     const directory = config.defaultDirectory ?? process.cwd()
-    if (!isAbsolute(directory)) throw new Error('working-directory: defaultDirectory must be absolute')
+    if (!isAbsoluteWorkspacePath(directory)) throw new Error('working-directory: defaultDirectory must be absolute')
     this.defaultDirectory = directory
   }
 
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
-    const directorySchema = zod.string().min(1).refine(isAbsolute).nullable()
+    const directorySchema = zod.string().min(1).refine(isAbsoluteWorkspacePath).nullable()
     this.workingDirectoryProjectionHandle = await ctx.sessionProjections.register({
       key: 'workingDirectory',
       stateVersion: 3,

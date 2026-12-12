@@ -205,6 +205,11 @@ describe('Session working directories', () => {
     }))
   })
 
+  it('accepts a Windows deployment default for a remote execution world', async () => {
+    await using f = await fixture(() => ({ defaultDirectory: 'C:\\projects\\workspace' }))
+    expect(f.ctx.workingDirectory.defaultDirectory).toBe('C:\\projects\\workspace')
+  })
+
   it('rejects a relative deployment default before accepting Sessions', async () => {
     await expect(fixture(() => ({ defaultDirectory: 'relative/project' }))).rejects.toThrow('defaultDirectory must be absolute')
   })

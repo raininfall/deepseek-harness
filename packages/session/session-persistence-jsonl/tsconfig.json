@@ -9,22 +9,16 @@
   ],
   "references": [
     {
-      "path": "../../util/brand"
-    },
-    {
       "path": "../../../native/system/packages/entry"
-    },
-    {
-      "path": "../../../vendor/cosmokit"
     },
     {
       "path": "../../../vendor/cordis"
     },
     {
-      "path": "../../../vendor/schemastery"
+      "path": "../../../vendor/cosmokit"
     },
     {
-      "path": "../../llm/llm"
+      "path": "../../../vendor/schemastery"
     },
     {
       "path": "../../core/session"
@@ -33,7 +27,13 @@
       "path": "../../core/session-store"
     },
     {
-      "path": "../session-persistence"
+      "path": "../../llm/llm"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/workspace-path"
     },
     {
       "path": "../session-format"
@@ -43,6 +43,9 @@
     },
     {
       "path": "../session-format-v3-to-v4"
+    },
+    {
+      "path": "../session-persistence"
     }
   ]
 }

@@ -9,22 +9,25 @@
   ],
   "references": [
     {
-      "path": "../../../vendor/cosmokit"
-    },
-    {
       "path": "../../../vendor/cordis"
     },
     {
-      "path": "../../core/session"
+      "path": "../../../vendor/cosmokit"
     },
     {
-      "path": "../session-format"
+      "path": "../../core/session"
     },
     {
       "path": "../../util/time"
     },
     {
       "path": "../../util/values"
+    },
+    {
+      "path": "../../util/workspace-path"
+    },
+    {
+      "path": "../session-format"
     }
   ]
 }

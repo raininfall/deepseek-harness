@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   SessionFormatError,
   SessionFormatUnsupportedMigrationError,
@@ -38,7 +38,7 @@ export function assertReleasedV2Header(header: SessionFormatHeader): void {
   sessionFormatCount(record['createdAt'], 'format v2 header createdAt')
   sessionFormatCount(record['delegationDepth'], 'format v2 header delegationDepth')
   if (typeof record['isSeeded'] !== 'boolean') throw new SessionFormatError('format v2 header isSeeded must be boolean')
-  if (record['cwd'] !== undefined && (typeof record['cwd'] !== 'string' || !isAbsolute(record['cwd']))) {
+  if (record['cwd'] !== undefined && (typeof record['cwd'] !== 'string' || !isAbsoluteWorkspacePath(record['cwd']))) {
     throw new SessionFormatError('format v2 header cwd must be absolute')
   }
   for (const key of ['parentSession', 'agentPreset'] as const) {

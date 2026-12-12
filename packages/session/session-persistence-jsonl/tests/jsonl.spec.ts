@@ -664,6 +664,14 @@ describe('JsonlSessionPersistence: stored-format refusals', () => {
     expect(failure?.message).toContain(`(raw log: ${path})`)
   })
 
+  it('accepts a Windows workspace directory in a stored header', async () => {
+    const m = meta('windows-cwd', 'C:\\projects\\workspace')
+    await writeLog(ctx.sessionPersistence, m, oneTurnLog())
+    await expect(readAll(ctx.sessionPersistence, m.id)).resolves.toMatchObject({
+      meta: { id: m.id, cwd: 'C:\\projects\\workspace' },
+    })
+  })
+
   it('serves a read open through the full log read when the header-only read races a writer', async () => {
     const m = meta('stat-race-open', '/work')
     await writeLog(ctx.sessionPersistence, m, oneTurnLog())
