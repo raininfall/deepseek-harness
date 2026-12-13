@@ -28,6 +28,9 @@ const ADD_WORKSPACE = '::add-workspace'
 const ADD_BY_PATH = '::add-by-path'
 const VISIBLE_WORKSPACE_ROWS = 6
 
+/** Add route that produced an adoption failure, which decides the error dialog's recovery. */
+type AddRoute = 'picker' | 'path'
+
 /** Core flow props: the owner supplies popover control and pick semantics. */
 export interface WorkspacePickFlowProps {
   /** The standard locale seat, forwarded by whichever slot entry hosts the flow. */
@@ -87,6 +90,9 @@ export function WorkspacePickFlow({
   if ((!open || !showSearch) && query !== '') setQuery('')
   const [errorOpen, setErrorOpen] = useState(false)
   const [modalError, setModalError] = useState<string | null>(null)
+  // The route that failed, so the dialog can offer returning to it: a typed path needs its draft
+  // back even when no directory picker is composed.
+  const [failedRoute, setFailedRoute] = useState<AddRoute>('picker')
   const [flowOpen, setFlowOpen] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
   const [pathFormOpen, setPathFormOpen] = useState(false)
@@ -161,13 +167,15 @@ export function WorkspacePickFlow({
     setModalError(null)
   }, [])
 
-  /** Adopt a picked directory; failures land in the folder-error dialog (Choose again reopens the flow). */
-  const adoptDirectory = useCallback((path: string): Promise<void> =>
+  /** Adopt a picked or typed directory; failures land in the folder-error dialog. */
+  const adoptDirectory = useCallback((path: string, route: AddRoute): Promise<void> =>
     createWorkspace({ path }).then((workspace) => {
       setFlowOpen(false)
+      setPathDraft('')
       onPick(workspace.workspaceId)
     }).catch((reason: unknown) => {
       setModalError(reason instanceof Error ? reason.message : String(reason))
+      setFailedRoute(route)
       setFlowOpen(false)
       setErrorOpen(true)
     }), [createWorkspace, onPick])
@@ -182,12 +190,18 @@ export function WorkspacePickFlow({
     const path = pathDraft.trim()
     if (path === '' || pickingFolder) return
     setPickingFolder(true)
-    void adoptDirectory(path).finally(() => {
+    void adoptDirectory(path, 'path').finally(() => {
       setPickingFolder(false)
       setPathFormOpen(false)
-      setPathDraft('')
     })
   }, [pathDraft, pickingFolder, adoptDirectory])
+
+  /** Reopen the typed-path form with the rejected draft still in it. */
+  const retryPathForm = useCallback((): void => {
+    setErrorOpen(false)
+    setModalError(null)
+    setPathFormOpen(true)
+  }, [])
 
   const openDirectoryFlow = useCallback((): void => {
     onClose()
@@ -227,12 +241,13 @@ export function WorkspacePickFlow({
     busy: pickingFolder,
     onPicked: (path) => {
       setPickingFolder(true)
-      void adoptDirectory(path).finally(() => { setPickingFolder(false) })
+      void adoptDirectory(path, 'picker').finally(() => { setPickingFolder(false) })
     },
     onCancel: () => { setFlowOpen(false) },
     onError: (message) => {
       setFlowOpen(false)
       setModalError(message)
+      setFailedRoute('picker')
       setErrorOpen(true)
     },
   }
@@ -324,7 +339,15 @@ export function WorkspacePickFlow({
             <Button variant="outline" className={css.modalAction} onClick={closeModal}>{t('cancel')}</Button>
             {/* Retrying needs an occupant to serve the flow; without one the
               * button would open a flow nobody can answer or cancel. */}
-            <Button variant="primary" className={css.modalAction} disabled={!flowAvailable} onClick={openDirectoryFlow}>{t('folderError.retry')}</Button>
+            <Button
+              variant={failedRoute === 'path' ? 'outline' : 'primary'}
+              className={css.modalAction}
+              disabled={!flowAvailable}
+              onClick={openDirectoryFlow}
+            >{t('folderError.retry')}</Button>
+            {/* The typed route's own recovery: it needs no composed picker. */}
+            {failedRoute === 'path'
+              && <Button variant="primary" className={css.modalAction} onClick={retryPathForm}>{t('folderError.editPath')}</Button>}
           </>
         )}
       >

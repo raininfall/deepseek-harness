@@ -510,8 +510,8 @@ describe('WorkspacePicker typed path', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '文件夹路径' }), { target: { value: 'C:\\projects' } })
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
 
-    await waitFor(() => expect(createWorkspace).toHaveBeenCalledWith({ path: 'C:\\projects' }))
-    await waitFor(() => expect(b.onPick).toHaveBeenCalledWith(wid('remote')))
+    await waitFor(() => { expect(createWorkspace).toHaveBeenCalledWith({ path: 'C:\\projects' }) })
+    await waitFor(() => { expect(b.onPick).toHaveBeenCalledWith(wid('remote')) })
   })
 
   it('keeps the confirm inert until the draft names a path', () => {
@@ -535,5 +535,34 @@ describe('WorkspacePicker typed path', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('path is not a directory')
     expect(screen.getByText('无法打开文件夹')).toBeTruthy()
+  })
+
+  it('returns to the typed path with the rejected draft after a failure', async () => {
+    const createWorkspace = vi.fn(async () => { throw new Error('path is not a directory') })
+    mount([workspace('alpha', 'Alpha')], createWorkspace)
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '输入路径…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '文件夹路径' }), { target: { value: 'C:\\nowhere' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑路径' }))
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: '文件夹路径' }).value).toBe('C:\\nowhere')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps the typed path reachable when no directory picker is composed', async () => {
+    // The only add route left must recover from its own failure; Choose again has no occupant.
+    const b = mount([], vi.fn(async () => { throw new Error('path is not a directory') }), occupancySource(false))
+    // The anchor gesture consumed the popover, as the owner's onClose does in a composition.
+    b.setOpen(false)
+
+    fireEvent.change(screen.getByRole('textbox', { name: '文件夹路径' }), { target: { value: 'C:\\nowhere' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await screen.findByRole('alert')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '重新选择' }).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑路径' }))
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: '文件夹路径' }).value).toBe('C:\\nowhere')
   })
 })
