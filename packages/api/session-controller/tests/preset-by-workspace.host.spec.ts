@@ -23,6 +23,9 @@ describe('presetForWorkspace', () => {
   it('compares a Windows-style key case-insensitively', () => {
     expect(presetForWorkspace('C:\\Work\\Sub', { 'c:\\work': 'windows' })).toBe('windows')
     expect(presetForWorkspace('\\\\server\\share\\sub', { '\\\\SERVER\\Share': 'windows' })).toBe('windows')
+    // An exact match compares case-insensitively too, for both a drive key and a UNC key.
+    expect(presetForWorkspace('C:\\Work', { 'c:\\work': 'windows' })).toBe('windows')
+    expect(presetForWorkspace('\\\\server\\share', { '\\\\SERVER\\Share': 'windows' })).toBe('windows')
   })
 
   it('compares a POSIX key case-sensitively', () => {

@@ -385,6 +385,15 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(fullyQualifiedWorkspacePath('work', 'linux')).toBe(false)
   })
 
+  it('compares execution-world directories case-insensitively for Windows spellings', () => {
+    expect(workspacePaths.sameExecutionWorldDirectory('C:\\Work\\Sub', 'c:/work/sub')).toBe(true)
+    expect(workspacePaths.sameExecutionWorldDirectory('\\\\server\\Share\\proj', '\\\\SERVER\\SHARE\\PROJ')).toBe(true)
+    expect(workspacePaths.sameExecutionWorldDirectory('\\\\server\\Share\\proj', '//server/share/proj')).toBe(true)
+    expect(workspacePaths.sameExecutionWorldDirectory('\\\\server\\Share\\proj', '\\\\server\\other')).toBe(false)
+    expect(workspacePaths.sameExecutionWorldDirectory('/work/sub', '/work/sub')).toBe(true)
+    expect(workspacePaths.sameExecutionWorldDirectory('/work/Sub', '/work/sub')).toBe(false)
+  })
+
   it('creates newest-first and idempotently reuses a canonical path without retitling', async () => {
     const firstDir = await makeDir('first')
     const secondDir = await makeDir('second')

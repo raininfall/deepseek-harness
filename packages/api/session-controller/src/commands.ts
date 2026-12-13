@@ -631,7 +631,7 @@ function resolvePromptFileReceipts(
 
 /** Whether a workspace key names this directory, comparing a Windows-style key case-insensitively. */
 function isSameDirectory(root: string, directory: string): boolean {
-  return /^[A-Za-z]:|^\\\\/u.test(root)
+  return /^[A-Za-z]:/.test(root) || root.startsWith('//')
     ? root.toLowerCase() === directory.toLowerCase()
     : root === directory
 }

@@ -17,8 +17,10 @@ export function sameExecutionWorldDirectory(left: string, right: string): boolea
   const normalize = (value: string): string => value.replace(/[\\/]+/gu, '/').replace(/\/+$/u, '')
   const a = normalize(left)
   const b = normalize(right)
-  /* v8 ignore next -- a path outside this host's dialect is a Windows path, so the POSIX arm cannot run. */
-  return /^[A-Za-z]:|^\\\\/u.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b
+  // Normalization collapses a UNC `\\` prefix into one slash, so the Windows spelling is read from
+  // the original text: a drive root or a `\\` UNC share compares case-insensitively, POSIX exactly.
+  const windows = /^[A-Za-z]:/.test(left) || left.startsWith('\\\\')
+  return windows ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 /**
