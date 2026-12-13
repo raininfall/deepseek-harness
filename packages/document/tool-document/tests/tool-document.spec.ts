@@ -657,6 +657,7 @@ describe('arguments and paths', () => {
     [{ operation: 'recalculate', input: 'book.xlsx', format: 'xlsx', sheet: 'Data' }, 'sheet applies only to document_render or document_convert'],
     [{ operation: 'recalculate', input: 'book.xlsx', format: 'xlsx', pages: [1] }, 'pages applies only to document_render'],
     [{ operation: 'render', input: 'deck.pptx', output: 'deck.pdf' }, 'output applies only to document_convert or document_recalculate'],
+    [{ operation: 'convert', input: 'deck.pptx', format: 'pdf', marker: 'x' }, 'document_convert does not accept marker'],
     [{ operation: 'render', input: 'book.xlsx', pages: [1] }, 'pages does not apply to spreadsheets'],
     [{ operation: 'render', input: 'deck.pptx', pages: [] }, 'pages must list distinct one-based page numbers'],
     [{ operation: 'render', input: 'deck.pptx', pages: [0] }, 'pages must list distinct one-based page numbers'],
@@ -779,6 +780,26 @@ describe('arguments and paths', () => {
     })
     expect(text(result)).toContain('The file is written at the requested destination.')
     expect(result.meta).toEqual({ path: join(dir, 'deck.pptx'), file: join(dir, 'slides.pdf') })
+  })
+
+  it('passes a worksheet selection when converting to the output path', async () => {
+    const { ctx, kit } = await setup()
+    vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
+    const result = await office(ctx, { operation: 'convert', input: 'book.xlsx', format: 'csv', sheet: 'Data', output: 'data.csv' })
+    expect(result.isError).toBe(false)
+    expect(kit.convertBytes).toHaveBeenCalledWith(
+      expect.objectContaining({ extension: 'xlsx', format: 'csv', sheet: 'Data' }), expect.any(AbortSignal))
+    expect(await readFile(join(dir, 'data.csv'), 'utf8')).toBe('xlsx bytes')
+  })
+
+  it('maps a converter failure while writing output bytes', async () => {
+    const { ctx, kit } = await setup()
+    vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
+    kit.convertBytes.mockRejectedValueOnce(new OfficeKitError('output-too-large', 'The converter output exceeds its byte limit.'))
+    const result = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'failed.pdf' })
+    expect(await access(join(dir, 'failed.pdf')).then(() => true, () => false)).toBe(false)
+    expect(text(result)).toBe(`Error: cannot convert "${join(dir, 'deck.pptx')}": The converter output exceeds its byte limit.`)
+    expect(errorInfo(result)).toEqual(officeToolError('OFFICE_OUTPUT_TOO_LARGE'))
   })
 
   it('passes the session sandbox policy for a confining filesystem', async () => {
