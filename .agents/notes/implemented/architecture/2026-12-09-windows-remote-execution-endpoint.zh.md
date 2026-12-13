@@ -106,7 +106,7 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 整轮 agent 循环也在同一套线上对远端机器跑通。一个 headless 组合挂载端点 provider、把 Windows workspace 作为工作目录、并指定该机器上的 `ripgrepPath`，提供了 `pwsh`、`write`、`read`、`glob` 与 `grep`；模型创建了 `notes/agent-loop.txt`、读回、用 glob 列出、用 grep 找到，并打印了 PowerShell 主版本号，每个结果都带 Windows 路径与 `cwd: C:\projects\_tmp_endpoint_accept`。证据与驱动脚本的留痕放在 `build/live-evidence/windows-endpoint-helper/`。
 
-一个以端点为执行世界的 headless 组合读取了工作区 `AGENTS.md` 与一个项目 skill，spawn 出的子级用自己的 `read` 调用读取了同一文件，并通过 `document_convert` 把文档转换为 `C:\projects\_tmp_verify\report.pdf`；根请求的工具目录中没有 worktree 工具。远端 preset 挂载 agent 指令加载器、项目 skill provider 及其 `tool-skill` 消费方、委派行，以及 Office 工具。指令加载器与 skill provider 位于隔离 realm 内，因此它们的读取都经过端点；skill provider 在那里关闭 watcher 与宿主用户根，spawn 出的子级加入同一个 preset 代际，因此它的工具调用也在该 realm 中执行。`permission-presets` 仍然不挂载，因为它拒绝没有 `sandboxMode` 的 shell provider；worktree 行也不挂载，因为该服务在宿主上分配池并运行 Git。`document_convert` 与 `document_recalculate` 通过 `ctx.fs` 把产出的字节写到 `output` 路径，因此远端 workspace 能收到它们；未指定 `output` 时以 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE` 失败。
+在 `C:\projects` 下创建的 Web Session 运行 `windows` preset：它读取了工作区 `AGENTS.md` 与一个项目 skill，spawn 出的子级在同一 preset 上用自己的 `read` 调用读取了 `AGENTS.md`，并通过 `document_convert` 把文档转换为 `C:\projects\_tmp_verify\report.pdf`；根请求的工具目录中没有 worktree 工具。远端 preset 挂载 agent 指令加载器、项目 skill provider 及其 `tool-skill` 消费方、委派行，以及 Office 工具。指令加载器与 skill provider 位于隔离 realm 内，因此它们的读取都经过端点；skill provider 在那里关闭 watcher 与宿主用户根，spawn 出的子级加入同一个 preset 代际，因此它的工具调用也在该 realm 中执行。`permission-presets` 仍然不挂载，因为它拒绝没有 `sandboxMode` 的 shell provider；worktree 行也不挂载，因为该服务在宿主上分配池并运行 Git。`document_convert` 与 `document_recalculate` 通过 `ctx.fs` 把产出的字节写到 `output` 路径，因此远端 workspace 能收到它们；未指定 `output` 时以 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE` 失败。
 
 ## 延后项
 
