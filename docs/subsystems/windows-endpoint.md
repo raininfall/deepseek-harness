@@ -59,6 +59,16 @@ A deployment that also runs local sessions mounts the endpoint providers inside 
                 config: { cwd: 'C:\projects\workspace' }
               - id: processes
                 name: '@deepseek-ai/dsh-subprocess-endpoint'
+              - id: agent-instructions
+                name: '@deepseek-ai/dsh-agent-instructions'
+                config: { maxBytes: 65536 }
+              - id: skill-filesystem
+                name: '@deepseek-ai/dsh-skill-filesystem'
+                config: { includeUserRoots: false, watch: false }
+              - id: tool-skill
+                name: '@deepseek-ai/dsh-tool-skill'
+              - id: tool-document
+                name: '@deepseek-ai/dsh-tool-document'
               - id: tool-pwsh
                 name: '@deepseek-ai/dsh-tool-pwsh'
               - id: tool-fs
@@ -66,9 +76,30 @@ A deployment that also runs local sessions mounts the endpoint providers inside 
               - id: tool-fs-search
                 name: '@deepseek-ai/dsh-tool-fs-search'
                 config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate: { workflowEngine: true }
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config: { interrupt: false }
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config: { provider: spawn, toolName: subagent }
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config: { provider: fork, toolName: subagent_fork }
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config: { provider: spawn }
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
 ```
 
-The preset's other rows — persona, context, goals, delegation, and the remaining tools that open no file or process — stay outside the group. Keep the agent-instruction and project-skill rows out of a remote preset: both join host paths onto the Session directory. A session already running in another preset is unaffected, and `presetByWorkspace` never overrides a preset the create request names.
+The preset's other rows — persona, context, goals, and tools that open no file or process — stay outside the group. Rows that read the workspace through `ctx.fs` sit inside it: the instruction loader, the filesystem skill provider and its `tool-skill` consumer, and the Office tools. `includeUserRoots: false` and `watch: false` keep the skill provider from probing Host configuration paths and watching remote roots from the Host. Delegation rows stay outside, and a spawned child joins the same preset revision, so its calls use the rows inside the realm. A session already running in another preset is unaffected, and `presetByWorkspace` never overrides a preset the create request names.
+
+User-global instruction and skill roots are Host configuration directories. A provider mounted inside the realm resolves them on the remote machine, where they are normally absent, so such a Session receives the project instruction chain and project skills only; text every Session needs belongs in the remote project or a Windows-configured root.
 
 ## Browsing remote directories
 
@@ -105,7 +136,7 @@ The shipped presets mount `tool-pwsh` only when the harness process runs on Wind
 
 Worktree rows stay out of a remote preset. [`dsh-experimental-worktree`](../../packages/experimental/worktree/README.md) allocates its pool with a Host Node child, confines Git through the Host sandbox, and then moves the Session directory, so a workspace path that names another machine cannot reach that pipeline. Run Git through the remote shell instead; [the package's known limitations](../../packages/experimental/worktree/README.md#known-limitations-and-deferred-work) state the same boundary.
 
-The Session's working directory is the remote workspace path, so a host accepts an absolute path in either spelling there: the session header, the working-directory service, the persistence readers, and the sandbox policy all accept a POSIX path, a Windows drive path, or a UNC share. Consumers that join host paths onto the Session directory are not remote-aware yet — the agent-instruction loader walks up to a `.git` marker, and project-skill discovery does the same — so a deployment keeps those rows unmounted. `permission-presets` refuses a shell provider without a `sandboxMode`, which the endpoint's unconfined executor has, so a deployment using it omits that row.
+The Session's working directory is the remote workspace path, so a host accepts an absolute path in either spelling there: the session header, the working-directory service, the persistence readers, and the sandbox policy all accept a POSIX path, a Windows drive path, or a UNC share. The instruction loader and project-skill discovery select path arithmetic from that spelling, so they build and walk Windows paths on a POSIX host. `permission-presets` refuses a shell provider without a `sandboxMode`, which the endpoint's unconfined executor lacks, so a deployment using it omits that row.
 
 <a id="deployment"></a>
 ## Deployment

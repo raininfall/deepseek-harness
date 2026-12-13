@@ -59,6 +59,16 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
                 config: { cwd: 'C:\projects\workspace' }
               - id: processes
                 name: '@deepseek-ai/dsh-subprocess-endpoint'
+              - id: agent-instructions
+                name: '@deepseek-ai/dsh-agent-instructions'
+                config: { maxBytes: 65536 }
+              - id: skill-filesystem
+                name: '@deepseek-ai/dsh-skill-filesystem'
+                config: { includeUserRoots: false, watch: false }
+              - id: tool-skill
+                name: '@deepseek-ai/dsh-tool-skill'
+              - id: tool-document
+                name: '@deepseek-ai/dsh-tool-document'
               - id: tool-pwsh
                 name: '@deepseek-ai/dsh-tool-pwsh'
               - id: tool-fs
@@ -66,9 +76,30 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
               - id: tool-fs-search
                 name: '@deepseek-ai/dsh-tool-fs-search'
                 config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate: { workflowEngine: true }
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config: { interrupt: false }
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config: { provider: spawn, toolName: subagent }
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config: { provider: fork, toolName: subagent_fork }
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config: { provider: spawn }
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
 ```
 
-preset 的其他行——persona、上下文、目标、委派，以及不打开文件或进程的其余工具——留在组外。远端 preset 里不要放 agent 指令与项目 skill 这两行：它们都会把宿主路径拼到 Session 目录上。已在其他 preset 中运行的会话不受影响，`presetByWorkspace` 也绝不会覆盖创建请求显式指定的 preset。
+preset 的其他行——persona、上下文、目标，以及不打开文件或进程的工具——留在组外。通过 `ctx.fs` 读取工作区的行放在组内：指令加载器、文件系统 skill provider 及其 `tool-skill` 消费方，以及 Office 工具。`includeUserRoots: false` 与 `watch: false` 让 skill provider 不再探测宿主配置路径，也不从宿主监视远端根目录。委派行留在组外；spawn 出的子级加入同一个 preset 代际，因此它的调用使用 realm 内的这些行。已在其他 preset 中运行的会话不受影响，`presetByWorkspace` 也绝不会覆盖创建请求显式指定的 preset。
+
+用户全局指令根与 skill 根是宿主配置目录。挂在 realm 内的 provider 会在远端机器上解析它们，而那里通常并不存在，因此这类 Session 只得到项目指令链与项目 skill；所有 Session 都需要的内容应放在远端项目或 Windows 上配置的根目录中。
 
 ## 浏览远端目录
 
@@ -105,7 +136,7 @@ filesystem、shell 与 subprocess seam 与 transport 无关，因此远端文件
 
 远端 preset 不挂载 worktree 行。[`dsh-experimental-worktree`](../../packages/experimental/worktree/README.zh.md) 用一个宿主 Node 子进程分配 worktree 池，通过宿主沙箱约束 Git，然后移动会话目录，因此指向另一台机器的 workspace 路径无法进入这条链路。请改用远端 shell 运行 Git；[该包的已知限制](../../packages/experimental/worktree/README.zh.md#known-limitations-and-deferred-work)记录了同一边界。
 
-Session 的工作目录就是远端 workspace 路径，因此宿主机在该处接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略都接受 POSIX 路径、Windows 盘符路径或 UNC 共享。把宿主路径拼到 Session 目录上的消费者尚未感知远端——agent 指令加载器会向上查找 `.git` 标记，项目 skill 发现同理——因此部署方保持这些行不挂载。`permission-presets` 拒绝没有 `sandboxMode` 的 shell provider，而端点的 executor 不受约束，所以使用它的部署会省略该行。
+Session 的工作目录就是远端 workspace 路径，因此宿主机在该处接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略都接受 POSIX 路径、Windows 盘符路径或 UNC 共享。指令加载器与项目 skill 发现按该拼写选择路径运算，因此在 POSIX 宿主上也能构建并向上遍历 Windows 路径。`permission-presets` 拒绝没有 `sandboxMode` 的 shell provider，而端点的 executor 不受约束，所以使用它的部署会省略该行。
 
 <a id="deployment"></a>
 ## 部署

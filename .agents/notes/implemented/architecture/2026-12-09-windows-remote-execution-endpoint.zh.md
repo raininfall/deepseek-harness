@@ -70,7 +70,7 @@ subprocess provider 具备 seam 定义的对应形态：`spawn` 发布 handle，
 
 实现过程中浮现两个事实。Microsoft Store（MSIX）版 PowerShell 7 运行在应用模型自己的 breakaway Job 下，其子进程不进入端点的 kill-on-close Job，杀 handle 只结束 `pwsh` 本身；而 MSI/WinGet 版或 Windows PowerShell 5.1 能收容整棵树。Node 的 Windows spawn 无法原样传递含空格的程序路径，因此 helper 借助平台的分词规则还原 host 的引号。
 
-Session 的工作目录就是远端 workspace 路径，因此凡是校验或比较 Session 目录的地方都接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略。把宿主路径拼到该目录上的消费者——agent 指令加载器的 `.git` 向上查找、项目 skill 发现——尚未感知远端，部署方保持这些行不挂载；`permission-presets` 同样拒绝没有 `sandboxMode` 的 shell provider，因此省略约束的部署也省略该行。
+Session 的工作目录就是远端 workspace 路径，因此凡是校验或比较 Session 目录的地方都接受两种写法的绝对路径：会话 header、working-directory 服务、持久化读取器与 sandbox 策略。把宿主路径拼到该目录上的消费者按该拼写选择路径运算：agent 指令加载器的 `.git` 向上查找与项目 skill 发现在任何宿主上都使用 Windows 规则，并通过组合的 `ctx.fs` 读取。`permission-presets` 同样拒绝没有 `sandboxMode` 的 shell provider，因此省略约束的部署也省略该行。
 
 `pwsh` 模型工具解析相对 `workdir` 时使用 Session 目录的路径方言，而不是宿主的：Windows 会话目录（远端 workspace）在任何宿主机上都用 Windows 规则解析，而两种方言下的绝对路径都原样透传。没有这一点，POSIX 宿主会把 `C:\work` 当成相对段拼接，把 Windows 会话里的 `sub` 变成宿主分隔符路径。
 
@@ -106,8 +106,8 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 整轮 agent 循环也在同一套线上对远端机器跑通。一个 headless 组合挂载端点 provider、把 Windows workspace 作为工作目录、并指定该机器上的 `ripgrepPath`，提供了 `pwsh`、`write`、`read`、`glob` 与 `grep`；模型创建了 `notes/agent-loop.txt`、读回、用 glob 列出、用 grep 找到，并打印了 PowerShell 主版本号，每个结果都带 Windows 路径与 `cwd: C:\projects\_tmp_endpoint_accept`。证据与驱动脚本的留痕放在 `build/live-evidence/windows-endpoint-helper/`。
 
-loop 组合省略了三行远端 workspace 暂时无法使用的插件：`permission-presets`（拒绝没有 `sandboxMode` 的 shell provider），以及 agent 指令加载器与项目 skill 加载器（两者都会把宿主路径拼到 Session 目录上）。驱动脚本出于同样原因保留自己的组合。
+远端 preset 挂载 agent 指令加载器、项目 skill provider 及其 `tool-skill` 消费方、委派行，以及 Office 工具。指令加载器与 skill provider 位于隔离 realm 内，因此它们的读取都经过端点；skill provider 在那里关闭 watcher 与宿主用户根，spawn 出的子级加入同一个 preset 代际，因此它的工具调用也在该 realm 中执行。`permission-presets` 仍然不挂载，因为它拒绝没有 `sandboxMode` 的 shell provider；worktree 行也不挂载，因为该服务在宿主上分配池并运行 Git。`document_convert` 与 `document_recalculate` 通过 `ctx.fs` 把产出的字节写到 `output` 路径，因此远端 workspace 能收到它们；未指定 `output` 时以 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE` 失败。
 
 ## 延后项
 
-`cmd` executor、`confine` 线上原语、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机），以及 helper 的 Windows 服务化监督。
+`cmd` executor、`confine` 线上原语、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的 Windows 服务化监督、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。
