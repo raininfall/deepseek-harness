@@ -6,8 +6,8 @@
  * Factory. Directory picking itself lives in the composed flow package's
  * slot occupant (see the contract module doc): this core only opens the flow,
  * adopts the picked path, and owns the error surface. Adding a workspace has
- * exactly one route — pick a host directory, new or existing — because the
- * occupant's own create-folder affordance already covers creating one.
+ * two routes — pick a host directory (new or existing) or type an absolute
+ * path — and the occupant's own create-folder affordance covers creating one.
  */
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'

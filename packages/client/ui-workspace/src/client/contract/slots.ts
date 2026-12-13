@@ -582,7 +582,8 @@ export type WorkspacePickerProps =
  * the Workspace created from a picked directory; the caller closes the menu
  * there. `onClose` fires on outside press, Escape, and before the directory
  * flow opens. Once the list is ready with no Workspaces, an open request
- * raises the directory flow directly and calls `onClose`.
+ * opens the add menu when a directory flow is composed, and the path form
+ * otherwise.
  */
 export type WorkspacePickerInput = EmptyWorkspaceOwnerProps
 
