@@ -52,7 +52,7 @@ export interface SpawnFields {
   readonly cwd: string
   /** Environment entries overlaid on the helper's own environment; `null` removes the inherited name. */
   readonly env: Readonly<Record<string, string | null>>
-  /** Standard input as base64 text, or null to close it immediately. */
+  /** Standard input as base64 text, or null to leave the descriptor absent. */
   readonly stdin: string | null
 }
 

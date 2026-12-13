@@ -47,7 +47,7 @@ export type SpawnRequest = {
    * nothing under it, and absent names are inherited unchanged.
    */
   readonly env?: Readonly<Record<string, string | null>>
-  /** Standard input written once and closed, as base64; omitted or `null` closes it immediately. */
+  /** Standard input written once and closed, as base64; omitted or `null` leaves the descriptor absent. */
   readonly stdin?: string | null
 }
 

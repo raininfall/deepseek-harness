@@ -52,7 +52,7 @@ The connection is another plugin; the execution budgets are live and can change 
 
 | Field | Default | Meaning |
 |---|---|---|
-| `cwd` | host process directory | Default working directory on the Windows machine |
+| `cwd` | none — falls back to the host process directory, which must be a Windows path | Default working directory on the Windows machine |
 | `timeoutMs` | `120,000` | Default foreground timeout, in milliseconds |
 | `maxTimeoutMs` | `600,000` | Cap for per-call timeout overrides |
 | `maxOutputBytes` | `64,000` | Per-stream in-memory output cap; overflow spills to a host temp file |

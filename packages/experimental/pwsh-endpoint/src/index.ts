@@ -47,7 +47,7 @@ const WINDOWS_ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/
 
 /** Validated plugin configuration with live command budgets. */
 export interface Config {
-  /** Default working directory on the Windows machine (default: the harness process directory). */
+  /** Default working directory on the Windows machine; the host-process-directory fallback must be a Windows path. */
   cwd: Volatile<string | undefined>
   /** Default foreground timeout in milliseconds. */
   timeoutMs: Volatile<number>
