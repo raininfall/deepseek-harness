@@ -177,8 +177,10 @@ export interface EndpointSessionApi {
 export class EndpointSession implements EndpointSessionApi {
   private readonly channel: EndpointSessionChannel
   private readonly pending = new Map<number, (payload: JsonValue | undefined) => void>()
-  private readonly pulls = new Map<string, (answer: StreamAnswer) => void>()
+  private readonly pulls = new Map<string, { requestId: number; accept: (answer: StreamAnswer) => void }>()
   private readonly exits = new Map<number, (result: ExitResult) => void>()
+  /** Exit frames that arrived before their process registered a listener; delivered on `register`. */
+  private readonly pendingExits = new Map<number, ExitResult>()
   /** Request ids whose caller stopped waiting; their late responses are discarded. */
   private readonly abandoned = new Set<number>()
   private readonly unsubscribe: () => void
@@ -213,6 +215,12 @@ export class EndpointSession implements EndpointSessionApi {
    * @returns the unsubscribe function for this subscription.
    */
   register(handle: EndpointHandle, accept: (result: ExitResult) => void): () => void {
+    const buffered = this.pendingExits.get(handle)
+    if (buffered !== undefined) {
+      this.pendingExits.delete(handle)
+      accept(buffered)
+      return () => {}
+    }
     this.exits.set(handle, accept)
     return () => {
       if (this.exits.get(handle) === accept) this.exits.delete(handle)
@@ -271,8 +279,9 @@ export class EndpointSession implements EndpointSessionApi {
         resolve({ kind: 'failed', error })
         return
       }
-      this.pulls.set(key, resolve)
-      this.request({ op: PRIMITIVE_READ_STREAM, handle, stream, maxBytes }, (payload) => {
+      const pull = { requestId: 0, accept: resolve }
+      this.pulls.set(key, pull)
+      pull.requestId = this.request({ op: PRIMITIVE_READ_STREAM, handle, stream, maxBytes }, (payload) => {
         // A closed channel answers the pending pull through settle(); a response here is a failure.
         if (payload === undefined) return
         const parsed = this.parseResponse(payload)
@@ -425,8 +434,8 @@ export class EndpointSession implements EndpointSessionApi {
    */
   private receiveStream(frame: StreamFrame): void {
     const key = pullKey(frame.handle, frame.stream)
-    const accept = this.pulls.get(key)
-    if (accept === undefined) {
+    const pull = this.pulls.get(key)
+    if (pull === undefined) {
       this.fail(new EndpointExecutionError(
         `the Windows helper sent output for stream ${frame.stream} of process ${frame.handle} with no pull outstanding`,
         'ENDPOINT_PROTOCOL',
@@ -434,7 +443,10 @@ export class EndpointSession implements EndpointSessionApi {
       return
     }
     this.pulls.delete(key)
-    accept({ kind: 'chunk', payload: frame.payload, eof: frame.eof })
+    // A read-stream request is answered by stream frames, never a response frame, so its pending
+    // entry would otherwise outlive this pull until the channel closed.
+    this.pending.delete(pull.requestId)
+    pull.accept({ kind: 'chunk', payload: frame.payload, eof: frame.eof })
   }
 
   /**
@@ -443,7 +455,12 @@ export class EndpointSession implements EndpointSessionApi {
    */
   private receiveExit(result: ExitResult): void {
     const accept = this.exits.get(result.handle)
-    if (accept === undefined) return
+    if (accept === undefined) {
+      // A fast-exiting process can deliver its exit in the same read as its spawn response, before
+      // the consumer registers a listener; hold it until `register` drains it.
+      this.pendingExits.set(result.handle, result)
+      return
+    }
     this.exits.delete(result.handle)
     accept(result)
   }
@@ -517,8 +534,9 @@ export class EndpointSession implements EndpointSessionApi {
     for (const accept of this.pending.values()) accept(undefined)
     this.pending.clear()
     this.abandoned.clear()
-    for (const accept of this.pulls.values()) accept({ kind: 'failed', error })
+    for (const pull of this.pulls.values()) pull.accept({ kind: 'failed', error })
     this.pulls.clear()
+    this.pendingExits.clear()
     this.exits.clear()
   }
 }

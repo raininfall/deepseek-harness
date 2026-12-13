@@ -98,6 +98,21 @@ describe('endpoint session', () => {
     await expect(pull).resolves.toEqual({ kind: 'chunk', payload: Buffer.from('chunk'), eof: false })
   })
 
+  it('releases the read-stream request once its stream frame arrives', async () => {
+    const channel = new FakeChannel()
+    const session = new EndpointSession({ channel })
+    const pull = session.read(HANDLE, 1, 16)
+    const id = idOf(firstRequest(channel))
+    channel.emit({ type: 'stream', handle: HANDLE, stream: 1, eof: false, payload: Buffer.from('chunk') })
+    await expect(pull).resolves.toEqual({ kind: 'chunk', payload: Buffer.from('chunk'), eof: false })
+    // The read-stream request is complete, so a response naming its id is no longer outstanding.
+    channel.emit({ type: 'response', payload: { id, ok: true } })
+    await session.closed
+    const close = await channel.closed
+    expect(close).toMatchObject({ kind: 'failed' })
+    if (close.kind === 'failed') expect(close.error.message).toContain('not outstanding')
+  })
+
   it('refuses a second outstanding pull of the same stream', async () => {
     const channel = new FakeChannel()
     const session = new EndpointSession({ channel })
@@ -166,6 +181,17 @@ describe('endpoint session', () => {
     unsubscribe()
     channel.emit({ type: 'exit', result: { handle: HANDLE, code: 2 } })
     expect(exits).toEqual([HANDLE])
+  })
+
+  it('delivers an exit that arrived before the process registered a listener', async () => {
+    const channel = new FakeChannel()
+    const session = new EndpointSession({ channel })
+    const exits: number[] = []
+    channel.emit({ type: 'exit', result: { handle: HANDLE, code: 0 } })
+    const unsubscribe = session.register(HANDLE, (result) => { exits.push(result.handle) })
+    expect(exits).toEqual([HANDLE])
+    unsubscribe()
+    expect(session.isOpen).toBe(true)
   })
 
   it('turns a rejected write into a failed channel', async () => {
