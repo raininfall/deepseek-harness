@@ -101,6 +101,8 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
   private readonly roots: readonly string[]
   private readonly maxEntries: number
   private readonly firstRoot: string
+  /** Canonical allowed roots, resolved once through the machine that owns the files. */
+  private canonicalRootsPromise: Promise<readonly string[]> | undefined
   private readonly browseCapability: DirectoryPickerCapability = {
     kind: 'browse',
     list: (path, signal) => this.list(path, signal),
@@ -167,7 +169,8 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
       throw new DirectoryPickerError('directory-unreadable', path, `cannot list '${path}': ${resolved.message}`)
     }
     const target = resolveResponseSchema.parse(resolved.value).target
-    if (!underRemoteRoot(target.displayPath, this.roots)) {
+    const roots = await this.canonicalRoots()
+    if (!underRemoteRoot(target.targetKey, roots)) {
       throw new DirectoryPickerError(
         'directory-unreadable',
         path,
@@ -193,6 +196,38 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
       })),
       truncated: directories.length > this.maxEntries,
     }
+  }
+
+  /**
+   * Canonical allowed roots, resolved once through the machine that owns the files.
+   * @returns the canonical roots.
+   */
+  private canonicalRoots(): Promise<readonly string[]> {
+    if (this.canonicalRootsPromise === undefined) {
+      const loading = this.loadCanonicalRoots()
+      this.canonicalRootsPromise = loading
+      void loading.catch(() => {
+        /* v8 ignore next -- only one load is in flight, so this comparison guards a replaced cache. */
+        if (this.canonicalRootsPromise === loading) this.canonicalRootsPromise = undefined
+      })
+    }
+    return this.canonicalRootsPromise
+  }
+
+  /**
+   * Resolve every configured root on the remote machine.
+   * @returns the canonical roots.
+   */
+  private async loadCanonicalRoots(): Promise<readonly string[]> {
+    const roots: string[] = []
+    for (const root of this.roots) {
+      const resolved = await this.call({ op: FS_OP_RESOLVE, path: root }, root, undefined)
+      if (!resolved.ok) {
+        throw new DirectoryPickerError('directory-unreadable', root, `cannot resolve remote root '${root}': ${resolved.message}`)
+      }
+      roots.push(resolveResponseSchema.parse(resolved.value).target.targetKey)
+    }
+    return roots
   }
 
   /**

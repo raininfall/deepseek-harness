@@ -51,6 +51,7 @@ async function mount(
   const ctx = new Context()
   contexts.push(ctx)
   const calls = answers.calls ?? []
+  const rootPaths = config.remoteRoots ?? roots
   ctx.provide('endpoint', {
     connect: async () => {
       if (answers.connectError !== undefined) throw answers.connectError
@@ -58,7 +59,15 @@ async function mount(
         call: async (request: EndpointCallRequest) => {
           calls.push(request)
           if (answers.callError !== undefined) throw answers.callError
-          return request.op === FS_OP_RESOLVE ? answers.resolve : answers.list
+          if (request.op === FS_OP_RESOLVE) {
+            // Resolve a configured root to its own canonical spelling; every other path uses the
+            // fixture's resolve answer so a junction target can point anywhere.
+            if (rootPaths.includes(request.path)) {
+              return { ok: true, value: { target: target(request.path) } }
+            }
+            return answers.resolve
+          }
+          return answers.list
         },
       }
     },
@@ -93,7 +102,7 @@ describe('remote listing', () => {
 
     const listing = await capability.list('C:\\projects\\foo')
 
-    expect(calls.map(call => call.op)).toEqual([FS_OP_RESOLVE, FS_OP_LIST])
+    expect(calls.map(call => call.op)).toEqual([FS_OP_RESOLVE, FS_OP_RESOLVE, FS_OP_LIST])
     expect(listing).toEqual({
       path: 'C:\\projects\\foo',
       home: 'C:\\projects',
@@ -121,7 +130,18 @@ describe('remote listing', () => {
       code: 'directory-unreadable',
       message: expect.stringContaining('outside every configured remote root'),
     })
-    expect(calls.map(call => call.op)).toEqual([FS_OP_RESOLVE])
+    expect(calls.map(call => call.op)).toEqual([FS_OP_RESOLVE, FS_OP_RESOLVE])
+  })
+
+  it('refuses a junction whose canonical target leaves every configured root', async () => {
+    const { capability } = await mount({
+      resolve: { ok: true, value: { target: { targetKey: 'c:/outside/secret', displayPath: 'C:\\projects\\link' } } },
+    })
+
+    await expect(capability.list('C:\\projects\\link')).rejects.toMatchObject({
+      code: 'directory-unreadable',
+      message: expect.stringContaining('outside every configured remote root'),
+    })
   })
 
   it('reports a failed resolution and a failed listing as unreadable', async () => {
