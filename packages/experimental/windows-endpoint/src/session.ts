@@ -176,13 +176,12 @@ export interface EndpointSessionApi {
  */
 export class EndpointSession implements EndpointSessionApi {
   private readonly channel: EndpointSessionChannel
+  /** Requests whose answer still has to be read, including ones their caller stopped waiting for. */
   private readonly pending = new Map<number, (payload: JsonValue | undefined) => void>()
   private readonly pulls = new Map<string, { requestId: number; accept: (answer: StreamAnswer) => void }>()
   private readonly exits = new Map<number, (result: ExitResult) => void>()
   /** Exit frames that arrived before their process registered a listener; delivered on `register`. */
   private readonly pendingExits = new Map<number, ExitResult>()
-  /** Request ids whose caller stopped waiting; their late responses are discarded. */
-  private readonly abandoned = new Set<number>()
   private readonly unsubscribe: () => void
   private readonly closeSignal: Promise<EndpointClose>
   private nextId = 1
@@ -351,15 +350,15 @@ export class EndpointSession implements EndpointSessionApi {
         done = true
         /* v8 ignore next -- the request id is assigned before any abort event can run. */
         if (assignment.requestId !== undefined) {
-          this.pending.delete(assignment.requestId)
-          // The helper may still answer; that answer belongs to a request this caller abandoned.
-          this.abandoned.add(assignment.requestId)
+          // The helper may still answer, and an unknown response would fail the whole channel. The
+          // request stays outstanding with a discarding answer until it arrives or the channel ends.
+          this.pending.set(assignment.requestId, discardResponse)
         }
         reject(cancelledExecutionError())
       }
       signal?.addEventListener('abort', onAbort, { once: true })
       assignment.requestId = this.request(request, (payload) => {
-        /* v8 ignore next -- a response for an abandoned request is routed away before it reaches here. */
+        /* v8 ignore next -- an abandoned request answers through `discardResponse`, never this callback. */
         if (done) return
         done = true
         signal?.removeEventListener('abort', onAbort)
@@ -415,7 +414,6 @@ export class EndpointSession implements EndpointSessionApi {
       this.fail(new EndpointExecutionError('the Windows helper sent a response without a request id', 'ENDPOINT_PROTOCOL'))
       return
     }
-    if (this.abandoned.delete(id)) return
     const accept = this.pending.get(id)
     if (accept === undefined) {
       this.fail(new EndpointExecutionError(
@@ -533,7 +531,6 @@ export class EndpointSession implements EndpointSessionApi {
     const error = closedExecutionError(close)
     for (const accept of this.pending.values()) accept(undefined)
     this.pending.clear()
-    this.abandoned.clear()
     for (const pull of this.pulls.values()) pull.accept({ kind: 'failed', error })
     this.pulls.clear()
     this.pendingExits.clear()
@@ -553,6 +550,11 @@ function closedExecutionError(close?: EndpointClose): EndpointExecutionError {
   if (close.kind === 'failed') return new EndpointExecutionError(close.error.message, 'ENDPOINT_CLOSED')
   return new EndpointExecutionError('the Windows endpoint connection closed', 'ENDPOINT_CLOSED')
 }
+
+/**
+ * Answer a request whose caller stopped waiting: its response is still read, then discarded.
+ */
+function discardResponse(): void {}
 
 /**
  * Build the failure a caller reads after it stopped waiting for an extension answer.

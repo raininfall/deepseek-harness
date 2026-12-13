@@ -239,6 +239,10 @@ describe('endpoint session', () => {
     if (second?.type !== 'request') throw new Error('session sent no second request')
     channel.emit({ type: 'response', payload: { id: idOf(second.payload), ok: true, value: null } })
     await expect(next).resolves.toEqual({ ok: true, value: null })
+    // Reading the cancelled answer released its request id: answering it again names no request.
+    channel.emit({ type: 'response', payload: { id: idOf(payload), ok: true, value: null } })
+    await session.closed
+    expect(session.isOpen).toBe(false)
   })
 
   it('rejects a caller that is already aborted without sending a request', async () => {
