@@ -143,4 +143,17 @@ describe('loadPacEvaluator', () => {
     await writeFile(broken, 'function FindProxyForURL(url, host) { return ;')
     await expect(loadPacEvaluator(pathToFileURL(broken))).rejects.toThrow()
   })
+
+  it('interrupts a PAC that loops forever instead of freezing the process', { timeout: 15_000 }, async () => {
+    const looping = join(directory, 'looping.pac')
+    await writeFile(looping, 'function FindProxyForURL(url, host) { while (true) {} }')
+    const evaluator = await loadPacEvaluator(pathToFileURL(looping))
+    try {
+      await expect(evaluator.decide(new URL('https://proxied.test/'))).rejects.toMatchObject({
+        code: 'PROXY_PAC_EVAL_FAILED',
+      })
+    } finally {
+      evaluator.close()
+    }
+  })
 })

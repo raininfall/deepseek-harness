@@ -23,8 +23,9 @@ import {
   type EnvLookup,
   type ProxyPolicy,
 } from './policy.ts'
-import type { PacEvaluator } from './pac.ts'
+import type { PacDecision, PacEvaluator } from './pac.ts'
 import type { SystemProxySettings } from './system.ts'
+import { ProxyError } from './error.ts'
 
 /**
  * How long to wait before the one retry of a system PAC that failed to load. A PAC server that
@@ -40,6 +41,8 @@ interface PacRuntime {
   readonly evaluator: PacEvaluator
   readonly agentFor: (proxy: string) => ProxyAgent
   readonly report: (message: string) => void
+  /** Whether a failed or unusable PAC must stop the request instead of connecting directly. */
+  readonly required: boolean
   reported: boolean
   /** Evaluations and dispatches started but not yet handed to a proxy agent or the direct pool. */
   pending: number
@@ -138,6 +141,27 @@ function reportPacProblem(runtime: PacRuntime, message: string): void {
 }
 
 /**
+ * Fail one request whose PAC could not decide a route, for a launcher that requires the proxy.
+ *
+ * undici reports a dispatch failure through the handler's `onResponseError` with a controller; a
+ * refused routing decision must not fall back to a direct connection, so it fabricates the minimal
+ * controller the handler needs to surface the failure.
+ * @param handler - the dispatch handler awaiting the request.
+ * @param error - the routing failure.
+ */
+function failRequest(handler: Dispatcher.DispatchHandler, error: Error): void {
+  const controller: Dispatcher.DispatchController = {
+    aborted: false,
+    paused: false,
+    reason: null,
+    abort() {},
+    pause() {},
+    resume() {},
+  }
+  handler.onResponseError?.(controller, error)
+}
+
+/**
  * Resolve one URL through a PAC, applying the same loopback and bypass rules every policy uses.
  *
  * @param runtime - the installed PAC runtime.
@@ -147,10 +171,22 @@ function reportPacProblem(runtime: PacRuntime, message: string): void {
 async function pacProxyFor(runtime: PacRuntime, url: URL): Promise<string | undefined> {
   if (isLoopbackHost(url.hostname)) return undefined
   if (bypassesProxy(runtime.noProxy, url)) return undefined
-  const decision = await runtime.evaluator.decide(url)
+  let decision: PacDecision
+  try {
+    decision = await runtime.evaluator.decide(url)
+  } catch (error) {
+    if (error instanceof ProxyError) throw error
+    throw new ProxyError(
+      `the system proxy auto-configuration failed for ${url.hostname}: ${describeError(error)}`,
+      'PROXY_PAC_EVAL_FAILED',
+      { cause: error },
+    )
+  }
   if (decision.kind === 'proxy') return decision.proxyUrl
   if (decision.kind === 'unsupported') {
-    reportPacProblem(runtime, 'the system proxy auto-configuration returned no usable route; connecting directly')
+    const message = 'the system proxy auto-configuration returned no usable route'
+    if (runtime.required) throw new ProxyError(message, 'PROXY_PAC_UNSUPPORTED')
+    reportPacProblem(runtime, `${message}; connecting directly`)
   }
   return undefined
 }
@@ -172,7 +208,8 @@ export async function proxyRouteFor(url: URL): Promise<ProxyRoute> {
       return proxy === undefined
         ? DIRECT_ROUTE
         : { proxied: true, proxy, dispatcher: current.runtime.agentFor(proxy) }
-    } catch {
+    } catch (error) {
+      if (current.runtime.required) throw error
       reportPacProblem(current.runtime, 'the system proxy auto-configuration could not decide a route; connecting directly')
       return DIRECT_ROUTE
     } finally {
@@ -386,6 +423,7 @@ async function installPacPolicy(
     evaluator,
     agentFor: proxyAgent,
     report,
+    required: pacRequired(env),
     reported: false,
     pending: 0,
     idle: undefined,
@@ -409,10 +447,14 @@ async function installPacPolicy(
           done()
         }
       },
-      () => {
+      (error) => {
         try {
-          reportPacProblem(runtime, 'the system proxy auto-configuration could not decide a route; connecting directly')
-          dispatch(opts, handler)
+          if (runtime.required) {
+            failRequest(handler, error instanceof Error ? error : new Error(String(error)))
+          } else {
+            reportPacProblem(runtime, 'the system proxy auto-configuration could not decide a route; connecting directly')
+            dispatch(opts, handler)
+          }
         } finally {
           done()
         }
@@ -597,7 +639,9 @@ export async function installProxyFromEnvironment(
             const failure = `could not load the system proxy auto-configuration file (${describeError(retryError)})`
             // A launcher that requires the PAC is unusable without it: fail loudly so its supervisor
             // restarts the process, instead of answering every request direct for the process's life.
-            if (pacRequired(env)) throw new Error(`${failure}; refusing to continue without the proxy`)
+            if (pacRequired(env)) {
+              throw new ProxyError(`${failure}; refusing to continue without the proxy`, 'PROXY_PAC_LOAD_FAILED')
+            }
             report(`${failure}; connecting directly`)
             return await installGlobalProxy(DIRECT_POLICY, options)
           }

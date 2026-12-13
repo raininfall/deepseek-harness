@@ -321,9 +321,41 @@ describe('a PAC configured by the operating system', () => {
     await expect(installProxyFromEnvironment(
       env({ DSH_PROXY_PAC_REQUIRED: '1' }),
       (message) => { reported.push(message) },
-    )).rejects.toThrow(/refusing to continue without the proxy/u)
+    )).rejects.toMatchObject({
+      code: 'PROXY_PAC_LOAD_FAILED',
+      message: expect.stringContaining('refusing to continue without the proxy'),
+    })
     // The failure still names the cause, so a supervisor log explains why it keeps restarting.
     expect(reported).toEqual([expect.stringMatching(/ECONNREFUSED 127\.0\.0\.1:1088/u)])
+  })
+
+  it('rejects the route when the launcher requires the PAC and evaluation fails', async () => {
+    const evaluator = pacEvaluator()
+    evaluator.decide.mockRejectedValue(new Error('PAC evaluation failed'))
+    system.mockResolvedValue({ kind: 'settings', settings: { kind: 'pac', pacUrl } })
+    loadPac.mockResolvedValue(evaluator)
+    const { dispose } = await install({ DSH_PROXY_PAC_REQUIRED: '1' })
+    try {
+      await expect(proxyRouteFor(new URL(proxyTarget))).rejects.toMatchObject({
+        code: 'PROXY_PAC_EVAL_FAILED',
+      })
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('rejects the route when the launcher requires the PAC and no directive is usable', async () => {
+    const evaluator = pacEvaluator(() => ({ kind: 'unsupported', directives: ['SOCKS5 127.0.0.1:1080'] }))
+    system.mockResolvedValue({ kind: 'settings', settings: { kind: 'pac', pacUrl } })
+    loadPac.mockResolvedValue(evaluator)
+    const { dispose } = await install({ DSH_PROXY_PAC_REQUIRED: '1' })
+    try {
+      await expect(proxyRouteFor(new URL(proxyTarget))).rejects.toMatchObject({
+        code: 'PROXY_PAC_UNSUPPORTED',
+      })
+    } finally {
+      await dispose()
+    }
   })
 })
 
