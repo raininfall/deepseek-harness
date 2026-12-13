@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package is the process a Windows machine runs to serve a Harness host. It loads or generates the 256-bit endpoint secret, restricts the secret file to the deploying account, listens for one pre-shared-key TLS connection, and gives every accepted channel the `spawn`, `read-stream`, and `kill` primitives plus the filesystem and subprocess request families. The `dsh-endpoint-helper` command drives it for an operator, and the library exports `startEndpointHelper` for an embedding process. It is the deployment entry for [`dsh-windows-endpoint`](../windows-endpoint/README.md), [`dsh-fs-endpoint`](../fs-endpoint/README.md), [`dsh-subprocess-endpoint`](../subprocess-endpoint/README.md), and [`dsh-endpoint`](../endpoint/README.md).
+This package is the process a Windows machine runs to serve a Harness host. It loads or generates the 256-bit endpoint secret, restricts the secret file to the deploying account, listens for one pre-shared-key TLS connection, and gives every accepted channel the `spawn`, `read-stream`, and `kill` primitives plus the filesystem and subprocess request families. The `dsh-endpoint-helper` command drives it for an operator, and the library exports `startEndpointHelper` for an embedding process. The same command registers the helper as a scheduled task that starts it again every five minutes. It is the deployment entry for [`dsh-windows-endpoint`](../windows-endpoint/README.md), [`dsh-fs-endpoint`](../fs-endpoint/README.md), [`dsh-subprocess-endpoint`](../subprocess-endpoint/README.md), and [`dsh-endpoint`](../endpoint/README.md).
 
 ## Table of Contents
 
@@ -40,6 +40,9 @@ No `cordis.yml` row names this package. It is a process, not a plugin, so no pro
 | `--bind <addr>` | `127.0.0.1` | Interface to bind |
 | `--secret-file <path>` | `<dsh home>/endpoint/secret` | Secret file to read or create; used verbatim, with no `~` expansion |
 | `--show-secret` | off | Print the secret and exit without listening |
+| `--install-service` | off | Register the scheduled task that supervises this helper, then exit |
+| `--uninstall-service` | off | Delete that scheduled task, then exit |
+| `--service-task-name <name>` | `dsh-endpoint-helper` | Task name the two service options create or delete |
 | `--help` | — | Print the usage text and exit 0 |
 
 ```text
@@ -49,6 +52,15 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 Both `--flag value` and `--flag=value` are accepted; anything the table does not name is rejected with the offending option in the message. SIGINT and SIGTERM close the listener and every open channel and exit 0, a usage error exits 2, and a startup failure prints its error and exits 1.
 
 A successful start prints three kinds of line in order: `secret file: <path>`, `generated secret: <secret>` when the file was just created, and `listening on <bind>:<port>`. Connection lines follow as clients arrive.
+
+<a id="service-supervision"></a>
+### Service supervision
+
+`--install-service` registers a scheduled task instead of listening. The task runs the same Node executable from the helper's own directory with `--port`, `--bind`, and an absolute `--secret-file`, so a supervised start reproduces the settings this command was given. It runs as the installing account through an interactive token: it holds no stored credentials, registers without elevation, starts only in that account's session, and stops when the account logs off or a hard terminate ends it.
+
+The trigger repeats every five minutes and ignores a start while a helper is still running, so a helper that exited comes back at the next repetition, at most five minutes later, and two helpers never share the port. The task has no execution time limit, does not stop on battery power, and sets `StartWhenAvailable`. Repetition is the whole recovery mechanism: Task Scheduler's restart-on-failure policy did not retry a killed or non-zero-exit action on the acceptance host, so the task carries none. The acceptance run measured the first scheduled start after registration and the repetition that started a killed helper again five minutes later; a logoff, a logon, and a power cycle were not exercised.
+
+The task runs without a console, so `--install-service` creates the secret before registering the task and prints `secret file:` and `generated secret:` exactly as a first run does; copy that value into the host configuration before the task first starts. `--uninstall-service` deletes the task by name, and `--service-task-name` names another deployment's task. Both options reject every platform but Windows and cannot combine with `--show-secret` or each other.
 
 ### First run and the secret
 
@@ -136,6 +148,8 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 
 **The ACL runner.** `restrictSecretFileAcl` takes an injectable runner so the Windows argument list is testable on any host, and an optional platform override so tests can simulate `win32` without the command. The default runner starts `icacls` without a shell and reports a spawn failure, a non-zero exit, and its standard error through `EndpointSecretError` with code `SECRET_ACL_FAILED`.
 
+**The supervised task.** `renderServiceTaskXml` builds a time trigger that repeats every five minutes for one interactive-token account, with `MultipleInstancesPolicy` `IgnoreNew`, `StartWhenAvailable`, and no execution time limit. Its action argument line is quoted with `windowsCommandLine`, the platform's `CommandLineToArgvW` grammar, so a spaced path reaches the started process as one argument; the unit test round-trips the rendered line through the repository's splitter, which implements that grammar, and the acceptance run deployed under a directory with a space. Registration writes the XML as UTF-16 with a byte-order mark, because Task Scheduler reads the declared encoding literally, and removes the file after `schtasks` returns, including when the call fails.
+
 **The bundle.** `tsdown.config.ts` builds `index` with the ordinary externals and builds `bin` with `noExternal: [/.*/]`, `external: ['koffi']`, and `inlineDynamicImports`, so the deployment copies one file. Koffi stays external because its native binary belongs to the machine that installs it; the deployment puts it beside `lib/bin.js`. `@vscode/ripgrep` also stays outside the bundle: [`src/ripgrep.ts`](src/ripgrep.ts) resolves it from the deployment directory with `createRequire`, so the platform binary comes from the npm install on the Windows machine rather than from the build host. The stage-3 decorators other workspace packages use are lowered by the same tsdown decorator plugin the repository build applies. The bin banner records the package name, version, and the Node engine range it was built against.
 
 | File | Responsibility |
@@ -145,7 +159,8 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 | [`src/ripgrep.ts`](src/ripgrep.ts) | Packaged ripgrep lookup and the `PATH` entry spawned processes inherit |
 | [`src/args.ts`](src/args.ts) | Command-line parsing, the typed usage error, and the help text |
 | [`src/bin.ts`](src/bin.ts) | The executable entry: output lines, signal shutdown, exit codes |
-| `tests/` | Argument parsing, secret creation and reuse, simulated Windows ACLs, and a real ephemeral-port channel round trip |
+| [`src/service.ts`](src/service.ts) | Scheduled-task XML, `schtasks` registration and deletion |
+| `tests/` | Argument parsing, secret creation and reuse, simulated Windows ACLs, task registration through a stand-in `schtasks`, and a real ephemeral-port channel round trip |
 
 </details>
 
@@ -172,7 +187,7 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 - **Koffi is installed by hand** — the bundle starts without it, but the first `spawn` needs `node_modules/koffi` beside `lib/bin.js`; nothing in the helper installs or repairs it.
 - **Ripgrep is installed by hand** — the helper only adds an npm-installed `@vscode/ripgrep` to the child `PATH`; without it remote searches must name `ripgrepPath` explicitly.
 - **Loopback needs a tunnel** — the default bind has no certificate path, so reaching the helper from another machine requires SSH port forwarding or an equivalent tunnel. There is no relay, discovery, or TLS fallback.
-- **No service supervision** — the helper does not register itself as a Windows service or scheduled task, and it does not restart after a crash. A deployment supplies its own supervisor.
+- **Supervision needs a logged-on account** — the registered task runs through an interactive token, so it starts only while the installing account is logged on and stops when that account logs off. There is no boot-time start and no start for another account, and the first start after a logon is not measured. A deployment that needs a helper before anyone logs on runs its own supervisor around `lib/bin.js`.
 - **No configuration files or environment overrides** — every setting arrives as a command-line option, and `--secret-file` is used verbatim, so a shell-computed path must already be expanded.
 
 <a id="dev-note"></a>

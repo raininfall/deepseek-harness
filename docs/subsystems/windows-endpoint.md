@@ -158,6 +158,8 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 
 `dsh-endpoint-helper` is the package bin; where the shim is not on `PATH`, `node lib\bin.js` takes the same options. Once the release is published, `npm install @deepseek-ai/dsh-endpoint-helper` in that directory installs the same layout and the shim. The first run creates the secret file with a parent directory mode of 0700 and a file mode of 0600, prints it once as `generated secret: <secret>`, and restricts it with `icacls /inheritance:r /grant:r "<account>:F"` to the deploying account. Later runs read the file, print only `secret file: <path>`, and never rewrite or rotate it.
 
+The helper can supervise itself: `dsh-endpoint-helper --install-service` registers a scheduled task of the deploying account that repeats every five minutes and starts the helper again after it exits, and `--uninstall-service` removes that task. The [helper package](../../packages/experimental/endpoint-helper/README.md#service-supervision) states the session it needs and the start latency it accepts.
+
 ### On the harness host
 
 Put the printed secret into the `@deepseek-ai/dsh-endpoint` configuration and mount the providers the deployment uses:

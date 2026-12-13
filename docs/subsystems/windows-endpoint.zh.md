@@ -158,6 +158,8 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 
 `dsh-endpoint-helper` 是包的 bin；当该 shim 不在 `PATH` 上时，`node lib\bin.js` 接受同样的选项。发布之后，在该目录执行 `npm install @deepseek-ai/dsh-endpoint-helper` 会安装同样的布局与 shim。首次运行会创建 secret 文件，父目录权限为 0700、文件权限为 0600，把值以 `generated secret: <secret>` 打印一次，并用 `icacls /inheritance:r /grant:r "<account>:F"` 把它限制到部署账户。之后的运行只读取文件、只打印 `secret file: <path>`，从不改写或轮换它。
 
+helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条属于部署账户的计划任务，每五分钟重复一次并在 helper 退出后重新启动它，`--uninstall-service` 删除该任务。[helper 包](../../packages/experimental/endpoint-helper/README.zh.md#service-supervision)说明了它所需的会话条件与接受的启动延迟。
+
 ### 在宿主机上
 
 把打印出的 secret 放进 `@deepseek-ai/dsh-endpoint` 配置，并挂载部署所用的 provider：

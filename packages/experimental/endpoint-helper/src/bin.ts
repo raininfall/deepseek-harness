@@ -7,10 +7,13 @@
  * without binding a port.
  * @module @deepseek-ai/dsh-endpoint-helper/bin
  */
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { helperUsage, parseHelperArgs, type HelperArguments } from './args.ts'
 import { startEndpointHelper, type RunningEndpointHelper } from './index.ts'
 import { loadOrCreateSecret, type LoadOrCreateSecretResult } from './secret.ts'
+import { assertServiceSupported, installHelperService, serviceTaskFromEndpoint, uninstallHelperService } from './service.ts'
 
 /** Write one line to standard output. */
 function print(line: string): void {
@@ -27,7 +30,7 @@ function report(line: string): void {
  * @param argv - arguments after the executable.
  * @returns the process exit code: 0 on success or help, 2 on a usage error, 1 on a startup failure.
  */
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   let args: HelperArguments
   try {
     args = parseHelperArgs(argv)
@@ -40,6 +43,7 @@ async function main(argv: readonly string[]): Promise<number> {
     process.stdout.write(helperUsage())
     return 0
   }
+  if (args.serviceAction !== undefined) return runServiceCommand(args)
 
   let loaded: LoadOrCreateSecretResult
   try {
@@ -71,6 +75,63 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   print(`listening on ${args.bind}:${String(helper.port)}`)
   await waitForShutdown(helper)
+  return 0
+}
+
+/**
+ * Register or delete the supervised helper and report the outcome.
+ * @param args - parsed command line naming the action, the task name, and the listener settings.
+ * @returns the process exit code: 0 when the task was registered or deleted, 1 when the secret or
+ *   Task Scheduler failed.
+ */
+function runServiceCommand(args: HelperArguments): number {
+  if (args.serviceAction === 'uninstall') {
+    try {
+      uninstallHelperService(args.serviceTaskName)
+    } catch (error) {
+      report(`dsh-endpoint-helper: ${errorMessage(error)}`)
+      return 1
+    }
+    print(`removed scheduled task ${args.serviceTaskName}`)
+    return 0
+  }
+
+  try {
+    assertServiceSupported()
+  } catch (error) {
+    report(`dsh-endpoint-helper: ${errorMessage(error)}`)
+    return 1
+  }
+  // The task runs without a console, so the secret has to exist before its first start and its
+  // value has to reach the operator now, while this command still owns a terminal.
+  const secretFile = resolve(args.secretFile)
+  let loaded: LoadOrCreateSecretResult
+  try {
+    loaded = loadOrCreateSecret(secretFile)
+  } catch (error) {
+    report(`dsh-endpoint-helper: ${errorMessage(error)}`)
+    return 1
+  }
+  print(`secret file: ${secretFile}`)
+  if (loaded.created) print(`generated secret: ${loaded.secret}`)
+
+  try {
+    installHelperService(
+      serviceTaskFromEndpoint(
+        { port: args.port, bind: args.bind, secretFile },
+        {
+          taskName: args.serviceTaskName,
+          binPath: process.argv[1] ?? fileURLToPath(import.meta.url),
+          now: new Date(),
+        },
+      ),
+    )
+  } catch (error) {
+    report(`dsh-endpoint-helper: ${errorMessage(error)}`)
+    return 1
+  }
+  print(`registered scheduled task ${args.serviceTaskName}`)
+  print('it starts the helper every five minutes and never while one is already running')
   return 0
 }
 

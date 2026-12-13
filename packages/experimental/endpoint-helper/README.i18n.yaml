@@ -9,8 +9,8 @@
   en: 16cd39e1c074be34
   zh: f0489d1d42e912a9
 /deepseek-ai-dsh-endpoint-helper/summary:
-  en: 46e728386fee074e
-  zh: 1bc05f884155e0c6
+  en: 098d7b81d2824f7e
+  zh: 3afc705f89432c9a
 /deepseek-ai-dsh-endpoint-helper/table-of-contents:
   en: 80b31a934611cb4a
   zh: 46bb66b8cdf45c4f
@@ -21,8 +21,11 @@
   en: 9ffecdbeff3834af
   zh: 82892abce7c29262
 /deepseek-ai-dsh-endpoint-helper/use-this-package/running-the-helper:
-  en: 0ca297aaf6e528ee
-  zh: 2ff193e66fe5e13a
+  en: 1f99aef45657c4bf
+  zh: c639706bc73694c5
+/deepseek-ai-dsh-endpoint-helper/use-this-package/service-supervision:
+  en: cba6f14ad82ac1dc
+  zh: df650a0414596b56
 /deepseek-ai-dsh-endpoint-helper/use-this-package/first-run-and-the-secret:
   en: 310be2bdcdef9d38
   zh: 7b7eef76857849c6
@@ -39,14 +42,14 @@
   en: e270cdc5aa3b4d1f
   zh: 65c8031cf6e9a1aa
 /deepseek-ai-dsh-endpoint-helper/understand-the-implementation:
-  en: 3cd4aa09f73577fd
-  zh: 515f3722ca5af0e3
+  en: 249bdfe272d6d73f
+  zh: 59ed36116cc6edfe
 /deepseek-ai-dsh-endpoint-helper/further-exploration:
   en: 1bf98c1234084fd9
   zh: 7e8131ad4944707a
 /deepseek-ai-dsh-endpoint-helper/known-limitations-and-deferred-work:
-  en: 2a8d632bf148a97e
-  zh: e5e4ad63339b2631
+  en: f82d0bbeace1a993
+  zh: 96c30e9bdd703192
 /deepseek-ai-dsh-endpoint-helper/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e158493cbe7c759c

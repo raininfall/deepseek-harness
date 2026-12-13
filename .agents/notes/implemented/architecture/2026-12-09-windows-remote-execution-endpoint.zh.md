@@ -92,6 +92,8 @@ PSK 对称且静态：一个 secret 双向认证、无前向保密、单授权 h
 
 Confinement 延后：allowed roots 只约束模型提供的文件系统路径，shell executor 运行的命令仍能触达连接用户可达的一切。
 
+**监督是每账户的计划任务。** `dsh-endpoint-helper --install-service` 注册一条 Task Scheduler 记录，其时间触发器以 `IgnoreNew` 每五分钟重复一次，并以安装账户的交互令牌、按注册时的监听设置运行 helper。重复本身就是恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。注册保持免提权，因为登录触发器会被拒绝给中等完整性调用方，这也是触发器改成重复的原因；因此任务只在该账户的会话中运行，验收也没有实测注销或重新登录。
+
 通道只承载批处理标准输入。`'pipe'` stdin、独立的 `control` 通道与 `spawnTerminal` 都以类型化失败拒绝，因此交互式协议会显式失败，而不是阻塞在无人能喂的通道上。
 
 连接一次性使用：它结算承载过的每个进程，后续操作打开新连接。任何东西都不重放，因为重复 `spawn` 会把命令跑两次。
@@ -104,10 +106,12 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
 
+`dsh-endpoint-helper --install-service` 在 N403060 上从路径含空格的部署目录中免提权完成注册：action 行给 helper 入口与 secret 路径都加了引号，触发器的首次启动在 18:33:43 把 helper 拉起到 `3082`，一秒后被结束的 helper 在下一次重复（18:38:39，实测 18:38:46，新的进程号）重新监听，`--uninstall-service` 删除该任务。同一台机器拒绝给该账户登录触发器的任务，并且在失败重启策略下从不重试失败的 action，因此任务使用重复触发器且不携带重启策略。
+
 整轮 agent 循环也在同一套线上对远端机器跑通。一个 headless 组合挂载端点 provider、把 Windows workspace 作为工作目录、并指定该机器上的 `ripgrepPath`，提供了 `pwsh`、`write`、`read`、`glob` 与 `grep`；模型创建了 `notes/agent-loop.txt`、读回、用 glob 列出、用 grep 找到，并打印了 PowerShell 主版本号，每个结果都带 Windows 路径与 `cwd: C:\projects\_tmp_endpoint_accept`。证据与驱动脚本的留痕放在 `build/live-evidence/windows-endpoint-helper/`。
 
 在 `C:\projects` 下创建的 Web Session 运行 `windows` preset：它读取了工作区 `AGENTS.md` 与一个项目 skill，spawn 出的子级在同一 preset 上用自己的 `read` 调用读取了 `AGENTS.md`，并通过 `document_convert` 把文档转换为 `C:\projects\_tmp_verify\report.pdf`；根请求的工具目录中没有 worktree 工具。远端 preset 挂载 agent 指令加载器、项目 skill provider 及其 `tool-skill` 消费方、委派行，以及 Office 工具。指令加载器与 skill provider 位于隔离 realm 内，因此它们的读取都经过端点；skill provider 在那里关闭 watcher 与宿主用户根，spawn 出的子级加入同一个 preset 代际，因此它的工具调用也在该 realm 中执行。`permission-presets` 仍然不挂载，因为它拒绝没有 `sandboxMode` 的 shell provider；worktree 行也不挂载，因为该服务在宿主上分配池并运行 Git。`document_convert` 与 `document_recalculate` 通过 `ctx.fs` 把产出的字节写到 `output` 路径，因此远端 workspace 能收到它们；未指定 `output` 时以 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE` 失败。
 
 ## 延后项
 
-`cmd` executor、`confine` 线上原语、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的 Windows 服务化监督、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。
+`cmd` executor、`confine` 线上原语、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。

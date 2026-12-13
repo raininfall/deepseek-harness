@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-本包是一台 Windows 机器为 Harness 宿主机运行的那个进程。它读取或生成 256-bit 端点 secret，把 secret 文件限制到部署账户，监听一条 PSK TLS 连接，并为每条被接受的通道接上 `spawn`、`read-stream`、`kill` 原语以及文件系统与 subprocess 请求族。`dsh-endpoint-helper` 命令让运维人员直接运行它，库侧则导出 `startEndpointHelper` 供嵌入进程调用。它是 [`dsh-windows-endpoint`](../windows-endpoint/README.zh.md)、[`dsh-fs-endpoint`](../fs-endpoint/README.zh.md)、[`dsh-subprocess-endpoint`](../subprocess-endpoint/README.zh.md) 与 [`dsh-endpoint`](../endpoint/README.zh.md) 的部署入口。
+本包是一台 Windows 机器为 Harness 宿主机运行的那个进程。它读取或生成 256-bit 端点 secret，把 secret 文件限制到部署账户，监听一条 PSK TLS 连接，并为每条被接受的通道接上 `spawn`、`read-stream`、`kill` 原语以及文件系统与 subprocess 请求族。`dsh-endpoint-helper` 命令让运维人员直接运行它，库侧则导出 `startEndpointHelper` 供嵌入进程调用。同一条命令还能把 helper 注册成每五分钟重新启动它的计划任务。它是 [`dsh-windows-endpoint`](../windows-endpoint/README.zh.md)、[`dsh-fs-endpoint`](../fs-endpoint/README.zh.md)、[`dsh-subprocess-endpoint`](../subprocess-endpoint/README.zh.md) 与 [`dsh-endpoint`](../endpoint/README.zh.md) 的部署入口。
 
 ## 目录
 
@@ -40,6 +40,9 @@ kind: "package-library"
 | `--bind <addr>` | `127.0.0.1` | 绑定的网络接口 |
 | `--secret-file <path>` | `<dsh home>/endpoint/secret` | 读取或创建的 secret 文件；按原样使用，不展开 `~` |
 | `--show-secret` | 关闭 | 打印 secret 后退出，不监听 |
+| `--install-service` | 关闭 | 注册监督该 helper 的计划任务后退出 |
+| `--uninstall-service` | 关闭 | 删除该计划任务后退出 |
+| `--service-task-name <name>` | `dsh-endpoint-helper` | 两个 service 选项创建或删除的任务名 |
 | `--help` | — | 打印用法后以 0 退出 |
 
 ```text
@@ -49,6 +52,15 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 同时接受 `--flag value` 与 `--flag=value` 两种写法；表格未列出的任何选项都会被拒绝，错误消息里带有该选项。SIGINT 与 SIGTERM 会关闭监听器与所有已打开的通道并以 0 退出，用法错误以 2 退出，启动失败会打印错误并以 1 退出。
 
 成功启动时按顺序打印三类行：`secret file: <path>`、文件刚创建时的 `generated secret: <secret>`，以及 `listening on <bind>:<port>`。之后随客户端到达打印连接行。
+
+<a id="service-supervision"></a>
+### 服务监督
+
+`--install-service` 注册一个计划任务，而不是直接监听。任务从 helper 自身目录运行同一个 Node 可执行文件，并带上 `--port`、`--bind` 与绝对的 `--secret-file`，因此被监督的启动复现了本条命令收到的设置。它以安装账户的交互令牌运行：不保存凭据，注册无需提权，只在该账户的会话中启动，并在账户注销或被强制终止时停止。
+
+触发器每五分钟重复一次，且已有 helper 在运行时忽略这次启动，因此退出的 helper 会在下一次重复时回来，最多五分钟后，两个 helper 也绝不会共用同一个端口。任务没有执行时限，不会因为使用电池而停止，并设置了 `StartWhenAvailable`。重复本身就是全部恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。验收测了注册后的首次计划启动，以及五分钟后把被结束的 helper 重新拉起的重复；注销、重新登录与断电重启都没有实测。
+
+任务没有控制台，因此 `--install-service` 会在注册前先创建 secret，并像首次运行那样打印 `secret file:` 与 `generated secret:`；请在任务首次启动前把该值复制进宿主机配置。`--uninstall-service` 按名称删除任务，`--service-task-name` 用来命名另一个部署的任务。这两个选项在 Windows 之外的任何平台都会被拒绝，也不能与 `--show-secret` 或彼此组合。
 
 ### 首次运行与 secret
 
@@ -136,6 +148,8 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 
 **ACL 执行器。** `restrictSecretFileAcl` 接受可注入的执行器，使 Windows 参数列表可在任意宿主机上测试；它还接受可选的平台覆盖，让测试无需该命令即可模拟 `win32`。默认执行器不经过 shell 直接启动 `icacls`，并通过 `EndpointSecretError` 的 `SECRET_ACL_FAILED` 报告启动失败、非零退出码及其标准错误。
 
+**被监督的任务。** `renderServiceTaskXml` 为一个交互令牌账户生成每五分钟重复一次的时间触发器，并把 `MultipleInstancesPolicy` 设为 `IgnoreNew`、打开 `StartWhenAvailable`、不设执行时限。它的 action 参数行用 `windowsCommandLine`（平台的 `CommandLineToArgvW` 语法）加引号，因此含空格的路径会作为单个参数抵达被启动的进程；单元测试把渲染出的这一行经仓库的拆分器往返，该拆分器实现同一套语法，验收部署的目录本身也含空格。注册时把 XML 写成带字节顺序标记的 UTF-16，因为 Task Scheduler 会照字面读取声明的编码；`schtasks` 返回后即删除该文件，调用失败时也照样删除。
+
 **打包产物。** `tsdown.config.ts` 按普通外部依赖构建 `index`，并以 `noExternal: [/.*/]`、`external: ['koffi']` 与 `inlineDynamicImports` 构建 `bin`，因此部署只需复制一个文件。Koffi 保持外部，因为它的原生二进制属于安装它的机器；部署把它放在 `lib/bin.js` 旁边。`@vscode/ripgrep` 同样留在打包产物之外：[`src/ripgrep.ts`](src/ripgrep.ts) 用 `createRequire` 从部署目录解析它，因此平台二进制来自 Windows 机器上的 npm 安装，而不是构建宿主机。其他 workspace 包使用的 stage-3 装饰器由仓库构建所用的同一个 tsdown 装饰器插件降级。bin 的 banner 记录包名、版本与构建时的 Node 引擎范围。
 
 | 文件 | 职责 |
@@ -145,7 +159,8 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 | [`src/ripgrep.ts`](src/ripgrep.ts) | 打包 ripgrep 的查找，以及 spawn 进程继承的 `PATH` 条目 |
 | [`src/args.ts`](src/args.ts) | 命令行解析、类型化用法错误与帮助文本 |
 | [`src/bin.ts`](src/bin.ts) | 可执行入口：输出行、信号关闭与退出码 |
-| `tests/` | 参数解析、secret 创建与复用、模拟 Windows ACL，以及真实临时端口上的通道往返 |
+| [`src/service.ts`](src/service.ts) | 计划任务 XML、`schtasks` 注册与删除 |
+| `tests/` | 参数解析、secret 创建与复用、模拟 Windows ACL、用替身 `schtasks` 验证任务注册，以及真实临时端口上的通道往返 |
 
 </details>
 
@@ -172,7 +187,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 - **Koffi 需手工安装** —— 打包产物没有它也能启动，但第一次 `spawn` 需要 `lib/bin.js` 旁边的 `node_modules/koffi`；helper 不负责安装或修复它。
 - **ripgrep 需手工安装** —— helper 只把 npm 安装的 `@vscode/ripgrep` 加入子进程 `PATH`；没有它时远端搜索必须显式给出 `ripgrepPath`。
 - **loopback 需要隧道** —— 默认绑定没有证书路径，因此从另一台机器访问 helper 需要 SSH 端口转发或等价隧道。没有中继、发现或 TLS 回退。
-- **没有服务监督** —— helper 不会把自己注册成 Windows 服务或计划任务，也不会在崩溃后重启。部署方自行提供监督程序。
+- **监督需要已登录账户** —— 注册的任务通过交互令牌运行，因此只有安装账户登录时才启动，账户注销时停止。没有开机即启动，也不为其他账户启动，且登录后的首次启动没有实测。需要任何人登录前就运行 helper 的部署应在 `lib/bin.js` 之外自行提供监督。
 - **没有配置文件或环境变量覆盖** —— 每个设置都通过命令行选项传入，`--secret-file` 按原样使用，因此由 shell 计算出的路径必须已经展开。
 
 <a id="dev-note"></a>

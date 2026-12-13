@@ -100,6 +100,10 @@ const windowsUnsupportedCoverageFiles = process.platform === 'win32'
       'packages/fs/fs-env/src/index.ts',
       'packages/fs/tool-fs/src/{environment,sandbox}.ts',
       'packages/fs/tool-fs-search/src/{glob,grep,environment}.ts',
+      // The helper's task-supervision suite stands in for `schtasks` with POSIX shell scripts and
+      // skips on Windows, where the real command would register a task. The Linux and macOS lanes
+      // hold its per-file 100%, while the injected-runner cases run on every host.
+      'packages/experimental/endpoint-helper/src/service.ts',
     ]
   : []
 
