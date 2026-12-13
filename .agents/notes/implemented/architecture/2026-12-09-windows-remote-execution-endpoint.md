@@ -46,7 +46,7 @@ One TLS connection carries length-prefixed typed frames:
 
 Three process primitives plus one event:
 
-- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` or error. `stdin` is written once and closed, matching the seam's [no interactive-input vocabulary](../../../../packages/shell/shell/README.md#known-limitations-and-deferred-work); there is no separate `write-stdin` primitive. The process joins a kill-on-close job object, so transport loss or `kill` terminates the whole tree. An `env` entry with a `null` value removes the inherited name — case-insensitively on Windows — so the seam's environment-tombstone contract holds on the wire instead of being dropped by JSON serialization.
+- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` or error. `stdin` is written once and closed, and an absent value leaves the descriptor absent rather than an empty pipe, matching the seam's [no interactive-input vocabulary](../../../../packages/shell/shell/README.md#known-limitations-and-deferred-work); there is no separate `write-stdin` primitive. The process joins a kill-on-close job object, so transport loss or `kill` terminates the whole tree. An `env` entry with a `null` value removes the inherited name — case-insensitively on Windows — so the seam's environment-tombstone contract holds on the wire instead of being dropped by JSON serialization.
 - `read-stream` `{ handle, stream: 1|2, maxBytes }` → stream frames ending in eof. Pull model: the helper pumps each OS pipe into a bounded per-stream buffer — one reader per stream, so neither can deadlock the other — and `read-stream` pulls from the buffer, freeing capacity.
 - `kill` `{ handle }` → ack; the helper then emits `exit`.
 

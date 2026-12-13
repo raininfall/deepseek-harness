@@ -261,13 +261,16 @@ export class EndpointHelper {
     const handle = this.allocateHandle()
     const jobs = this.jobs
     const job = jobs.create()
+    // A request without standard input keeps the child's descriptor absent, exactly like the local
+    // provider's `ignore`; an empty pipe would make readers treat stdin as their input source.
+    const carriesStdin = typeof request.stdin === 'string'
     let child: ChildProcess | undefined
     try {
       child = (this.internals.spawn ?? spawnChild)(program, args, {
         ...request.cwd === undefined ? {} : { cwd: request.cwd },
         env: endpointChildEnvironment(process.env, request.env),
         windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe'],
+        stdio: [carriesStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       })
       await waitForSpawn(child)
       if (this.disposed) {
@@ -287,7 +290,7 @@ export class EndpointHelper {
       throw new EndpointPrimitiveError(failureMessage(error), 'SPAWN_FAILED', { cause: error })
     }
     const { stdout, stderr, stdin } = child
-    if (stdout === null || stderr === null || stdin === null) {
+    if (stdout === null || stderr === null) {
       child.kill()
       jobs.close(job)
       throw new EndpointPrimitiveError('the spawned process has no output pipes', 'INTERNAL')
@@ -307,7 +310,7 @@ export class EndpointHelper {
       // A post-spawn child error has no wire representation; the handle settles without an outcome.
       this.settle(entry, null, null)
     })
-    writeStandardInput(stdin, request.stdin)
+    if (typeof request.stdin === 'string' && stdin !== null) writeStandardInput(stdin, request.stdin)
     await this.send({ type: 'response', payload: { id: request.id, ok: true, handle } })
   }
 
@@ -542,15 +545,15 @@ function waitForSpawn(child: ChildProcess): Promise<void> {
 }
 
 /**
- * Write the optional standard input once and close it.
+ * Write the one-shot standard input and close it.
  * @param stdin - the child's standard input pipe.
- * @param data - base64 text to write, or null/undefined to close without writing.
+ * @param data - base64 text to write.
  */
-function writeStandardInput(stdin: Writable, data: string | null | undefined): void {
+function writeStandardInput(stdin: Writable, data: string): void {
   // A command that exits without reading its input closes the pipe first; that write failure
   // must not surface as an unhandled stream error in the helper.
   stdin.on('error', () => {})
-  if (typeof data === 'string') stdin.write(Buffer.from(data, 'base64'))
+  stdin.write(Buffer.from(data, 'base64'))
   stdin.end()
 }
 

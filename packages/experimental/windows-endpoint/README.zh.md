@@ -78,7 +78,7 @@ helper → host: exit frame { handle: 1, code: 0 }
 
 `send` 按调用顺序串行写入并等待 socket 背压，因此一条大的 stdout 帧或一阵帧突发都不会在线上交错。监听器抛出的异常会以该错误使通道失败；一条通道只会结算为 `closed` 或 `failed`，绝不同时两者，且任何帧都不会在另一条连接上重放。
 
-**spawn。** host 发送完整命令行。helper 用 `CommandLineToArgvW` 的规则切分它——引号前的反斜杠串折半并决定该引号是字面量，带引号参数中的 `""` 表示一个字面引号——再用得到的参数表启动可执行文件。之所以在这里切分而不是原样透传，是因为 Node 的 Windows spawn 会不加引号地追加可执行文件 token；可执行路径含空格时原样传递会被切成两段。helper 每个进程创建一个设置了 `KILL_ON_JOB_CLOSE` 的匿名 Job Object，把启动的进程放进该 Job，然后才发布 handle。标准输入写入一次并关闭。
+**spawn。** host 发送完整命令行。helper 用 `CommandLineToArgvW` 的规则切分它——引号前的反斜杠串折半并决定该引号是字面量，带引号参数中的 `""` 表示一个字面引号——再用得到的参数表启动可执行文件。之所以在这里切分而不是原样透传，是因为 Node 的 Windows spawn 会不加引号地追加可执行文件 token；可执行路径含空格时原样传递会被切成两段。helper 每个进程创建一个设置了 `KILL_ON_JOB_CLOSE` 的匿名 Job Object，把启动的进程放进该 Job，然后才发布 handle。标准输入写入一次并关闭；请求不带标准输入时该描述符保持缺失。
 
 **输出。** stdout 与 stderr 各有自己的 reader，把数据填进 1 MiB 缓冲；缓冲满了就停止读取操作系统管道。因此向 stderr 写入的进程不会阻塞正在等待 stdout 的 host，而停止拉取的 host 会阻塞进程，而不是让 helper 内存增长。`read-stream` 从缓冲拉取并释放容量，背压就是操作系统管道的背压，与本地子进程完全一致。
 

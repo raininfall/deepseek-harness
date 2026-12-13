@@ -253,7 +253,7 @@ describe('endpoint helper spawn', () => {
     expect(h.spawns[0]?.args).toEqual(['demo.mjs'])
     expect(h.spawns[0]?.options).toMatchObject({
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     })
     expect(h.jobs.created).toEqual([jobHandle(1)])
     expect(h.jobs.assigned).toEqual([{ job: jobHandle(1), pid: 4242 }])
@@ -333,23 +333,26 @@ describe('endpoint helper spawn', () => {
     h.channel.request(spawnRequest(1, 'node demo.mjs', { stdin: Buffer.from('hello').toString('base64') }))
     expect(responseOf(await h.channel.take()).ok).toBe(true)
     await settle()
+    expect(h.spawns[0]?.options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
     expect(received).toBe('hello')
     expect(stdin.writableEnded).toBe(true)
   })
 
-  it('closes standard input without writing when the request omits it', async () => {
+  it('leaves standard input absent when the request omits it', async () => {
     const stdin = new PassThrough()
     const h = harness({ child: fakeChild({ stdin }) })
     h.channel.request(spawnRequest(1, 'node demo.mjs'))
     expect(responseOf(await h.channel.take()).ok).toBe(true)
     await settle()
-    expect(stdin.writableEnded).toBe(true)
+    expect(h.spawns[0]?.options.stdio).toEqual(['ignore', 'pipe', 'pipe'])
+    expect(stdin.writableEnded).toBe(false)
   })
 
   it('ignores a broken standard input pipe', async () => {
     const stdin = new PassThrough()
     const h = harness({ child: fakeChild({ stdin }) })
-    expect(await spawnOne(h)).toBe(handle(1))
+    h.channel.request(spawnRequest(1, 'node demo.mjs', { stdin: Buffer.from('hello').toString('base64') }))
+    expect(responseOf(await h.channel.take()).ok).toBe(true)
     stdin.emit('error', new Error('EPIPE'))
     h.channel.request({ id: 2, op: 'kill', handle: 1 })
     expect(responseOf(await h.channel.take()).ok).toBe(true)

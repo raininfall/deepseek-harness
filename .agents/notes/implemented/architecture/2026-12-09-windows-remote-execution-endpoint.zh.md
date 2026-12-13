@@ -46,7 +46,7 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 三个进程原语加一个事件：
 
-- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` 或 error。`stdin` 写一次即关闭，符合 seam 的[无交互输入词汇](../../../../packages/shell/shell/README.zh.md#known-limitations-and-deferred-work)；没有单独的 `write-stdin` 原语。进程加入 kill-on-close job object，因此 transport 丢失或 `kill` 会终止整棵树。`env` 中值为 `null` 的条目会移除继承来的名字——Windows 上不区分大小写——于是 seam 的环境 tombstone 契约在线上成立，而不是被 JSON 序列化丢掉。
+- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` 或 error。`stdin` 写一次即关闭；值缺失时描述符保持缺失而不是给一条空管道，符合 seam 的[无交互输入词汇](../../../../packages/shell/shell/README.zh.md#known-limitations-and-deferred-work)；没有单独的 `write-stdin` 原语。进程加入 kill-on-close job object，因此 transport 丢失或 `kill` 会终止整棵树。`env` 中值为 `null` 的条目会移除继承来的名字——Windows 上不区分大小写——于是 seam 的环境 tombstone 契约在线上成立，而不是被 JSON 序列化丢掉。
 - `read-stream` `{ handle, stream: 1|2, maxBytes }` → 以 eof 结束的 stream 帧。拉取模型：helper 把每条 OS 管道泵进有界逐流缓冲——每流一个 reader，二者不会互相死锁——`read-stream` 从缓冲拉取、释放容量。
 - `kill` `{ handle }` → ack；helper 随后发 `exit`。
 
