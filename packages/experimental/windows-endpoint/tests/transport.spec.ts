@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { createServer as createNetServer, type Server as NetServer, type Socket } from 'node:net'
+import { createServer as createNetServer, connect as netConnect, type Server as NetServer, type Socket } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import { brandNumber } from '@deepseek-ai/dsh-brand'
@@ -220,6 +220,17 @@ describe('endpoint transport', () => {
     await server.close()
     await server.close()
     expect(await client.closed).toEqual({ kind: 'closed' })
+  })
+
+  it('closes the listener over a connection that never finishes the handshake', async () => {
+    const server = await listenEndpointServer({ secret: SECRET, onConnection: () => {} })
+    openServers.push(server)
+    const socket = netConnect({ host: LOCAL_HOST, port: server.port })
+    openSockets.push(socket)
+    await once(socket, 'connect')
+    // The peer opened TCP and stalled; the listener's close callback waits for every accepted
+    // connection, so this only settles once the unauthenticated socket was destroyed.
+    await server.close()
   })
 
   it('settles a channel failed by a framing violation', async () => {

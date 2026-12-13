@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-windows-endpoint/transport
  */
 import { connect, createServer, type ConnectionOptions, type Server, type TLSSocket } from 'node:tls'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { EndpointFrameDecoder, encodeFrame, type EndpointFrame } from './protocol.ts'
 
@@ -229,6 +229,10 @@ export interface EndpointServer {
 export async function listenEndpointServer(options: EndpointServerOptions): Promise<EndpointServer> {
   const secret = decodeEndpointSecret(options.secret)
   const channels = new Set<EndpointChannel>()
+  // Every accepted TCP connection, authenticated or still handshaking. The listener's close callback
+  // waits for all of them, so a peer that opens a connection and never finishes the PSK handshake
+  // must be destroyed rather than left to Node's handshake timeout.
+  const connections = new Set<Socket>()
   const listener = createServer({
     ...ENDPOINT_TLS_OPTIONS,
     // A server-side pskCallback returns the key for the presented identity, not a negotiation.
@@ -238,6 +242,10 @@ export async function listenEndpointServer(options: EndpointServerOptions): Prom
     channels.add(channel)
     void channel.closed.then(() => { channels.delete(channel) })
     options.onConnection(channel)
+  })
+  listener.on('connection', (socket: Socket) => {
+    connections.add(socket)
+    socket.once('close', () => { connections.delete(socket) })
   })
   await new Promise<void>((resolve, reject) => {
     listener.once('error', reject)
@@ -256,6 +264,9 @@ export async function listenEndpointServer(options: EndpointServerOptions): Prom
         ? new Promise<void>((resolve) => { listener.close(() => { resolve() }) })
         : Promise.resolve()
       await Promise.all([...channels].map(async (channel) => { await channel.close() }))
+      // Every authenticated channel is closed by now; what remains never completed a handshake and
+      // would hold the listener's callback open until Node gives up on it.
+      for (const socket of connections) socket.destroy()
       await stopped
     })()
     return closing
