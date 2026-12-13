@@ -53,6 +53,7 @@ kind: "package-group"
 | [`pwsh-endpoint`](pwsh-endpoint/README.zh.md) | 通过 Windows 执行端点在一台 Windows 机器上运行 PowerShell 的 executor | `ctx.shell` |
 | [`fs-endpoint`](fs-endpoint/README.zh.md) | 通过 Windows 执行端点访问一台 Windows 机器文件系统的 provider，由 provider 侧 allowed roots 限定范围 | `ctx.fs` |
 | [`subprocess-endpoint`](subprocess-endpoint/README.zh.md) | 通过 Windows 执行端点在 Windows 机器上运行批处理进程的 provider，可执行文件在那台机器上查找 | `ctx.subprocess` |
+| [`directory-picker-endpoint`](directory-picker-endpoint/README.zh.md) | 目录选择器的 browse 后端，通过 Windows 执行端点服务配置的远端根目录 | `ctx.directoryPicker` |
 | [`endpoint-helper`](endpoint-helper/README.zh.md) | 可部署的 Windows helper 进程：生成受限 ACL 的 secret、PSK 监听器，以及文件系统请求族 | — |
 | [`hooks-claude-code`](hooks-claude-code/README.zh.md) | Claude Code 钩子桥接 | — |
 | [`hooks-codex`](hooks-codex/README.zh.md) | Codex 钩子桥接 | — |

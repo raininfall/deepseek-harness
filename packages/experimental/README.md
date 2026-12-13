@@ -53,6 +53,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`pwsh-endpoint`](pwsh-endpoint/README.md) | PowerShell executor for a Windows machine over the Windows execution endpoint | `ctx.shell` |
 | [`fs-endpoint`](fs-endpoint/README.md) | Filesystem provider for a Windows machine over the Windows execution endpoint, fenced by provider-side allowed roots | `ctx.fs` |
 | [`subprocess-endpoint`](subprocess-endpoint/README.md) | Batch-process provider for a Windows machine over the Windows execution endpoint, with executable lookup on that machine | `ctx.subprocess` |
+| [`directory-picker-endpoint`](directory-picker-endpoint/README.md) | Browse backend of the directory picker that serves configured remote roots over a Windows execution endpoint | `ctx.directoryPicker` |
 | [`endpoint-helper`](endpoint-helper/README.md) | Deployable Windows helper process: secret generation with a restricted ACL, the PSK listener, and the filesystem request family | — |
 | [`hooks-claude-code`](hooks-claude-code/README.md) | Claude Code hook bridge | — |
 | [`hooks-codex`](hooks-codex/README.md) | Codex hook bridge | — |
