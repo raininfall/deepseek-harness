@@ -9,6 +9,7 @@
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { defaultSecretPath } from './secret.ts'
+import { DEFAULT_SERVICE_TASK_NAME, taskNameProblem } from './service.ts'
 
 /** TCP port the helper listens on when `--port` is absent. */
 export const DEFAULT_HELPER_PORT = 3082
@@ -27,6 +28,8 @@ export type HelperArgumentErrorCode =
   | 'EMPTY_VALUE'
   | 'INVALID_PORT'
   | 'UNEXPECTED_VALUE'
+  | 'CONFLICTING_OPTIONS'
+  | 'INVALID_TASK_NAME'
 
 /** A command-line usage failure that names the offending option or value. */
 export class HelperArgumentError extends HarnessError {
@@ -44,9 +47,16 @@ export interface HelperArguments {
   readonly secretFile: string
   /** Print the secret and exit without listening. */
   readonly showSecret: boolean
+  /** Scheduled-task action to perform instead of listening; undefined starts the listener. */
+  readonly serviceAction: HelperServiceAction | undefined
+  /** Scheduled-task name the service actions create or delete. */
+  readonly serviceTaskName: string
   /** Print the usage text and exit. */
   readonly help: boolean
 }
+
+/** The two supervised modes the command offers. */
+export type HelperServiceAction = 'install' | 'uninstall'
 
 /**
  * Parse one `dsh-endpoint-helper` command line.
@@ -60,7 +70,20 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
   let bind = DEFAULT_HELPER_BIND
   let secretFile = defaultSecretPath()
   let showSecret = false
+  let serviceAction: HelperServiceAction | undefined
+  let serviceTaskName = DEFAULT_SERVICE_TASK_NAME
+  let serviceTaskNameGiven = false
   let help = false
+
+  const selectAction = (action: HelperServiceAction, option: string): void => {
+    if (serviceAction !== undefined) {
+      throw new HelperArgumentError(
+        `${option} cannot combine with ${serviceAction === 'install' ? '--install-service' : '--uninstall-service'}`,
+        'CONFLICTING_OPTIONS',
+      )
+    }
+    serviceAction = action
+  }
 
   for (let index = 0; index < argv.length; index += 1) {
     /* v8 ignore next -- the loop condition guarantees an element at every index */
@@ -112,6 +135,18 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
         noValue()
         showSecret = true
         break
+      case '--install-service':
+        noValue()
+        selectAction('install', option)
+        break
+      case '--uninstall-service':
+        noValue()
+        selectAction('uninstall', option)
+        break
+      case '--service-task-name':
+        serviceTaskName = value()
+        serviceTaskNameGiven = true
+        break
       case '--help':
         noValue()
         help = true
@@ -121,7 +156,24 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
     }
   }
 
-  return { port, bind, secretFile, showSecret, help }
+  if (serviceAction === undefined && serviceTaskNameGiven) {
+    throw new HelperArgumentError(
+      '--service-task-name requires --install-service or --uninstall-service',
+      'CONFLICTING_OPTIONS',
+    )
+  }
+  if (serviceAction !== undefined) {
+    if (showSecret) {
+      throw new HelperArgumentError(
+        '--show-secret cannot combine with --install-service or --uninstall-service',
+        'CONFLICTING_OPTIONS',
+      )
+    }
+    const problem = taskNameProblem(serviceTaskName)
+    if (problem !== undefined) throw new HelperArgumentError(problem, 'INVALID_TASK_NAME')
+  }
+
+  return { port, bind, secretFile, showSecret, serviceAction, serviceTaskName, help }
 }
 
 /**
@@ -150,16 +202,30 @@ export function helperUsage(): string {
 
 Usage:
   dsh-endpoint-helper [--port <n>] [--bind <addr>] [--secret-file <path>] [--show-secret] [--help]
+  dsh-endpoint-helper --install-service [--service-task-name <name>] [listener options]
+  dsh-endpoint-helper --uninstall-service [--service-task-name <name>]
 
 Options:
   --port <n>            TCP port to listen on; defaults to 3082
   --bind <addr>         Interface to bind; defaults to 127.0.0.1, so the helper stays off the network
   --secret-file <path>  Secret file to read or create; defaults to <dsh home>/endpoint/secret
   --show-secret         Print the secret and exit without listening
+  --install-service     Register a scheduled task that starts this helper every five minutes, then
+                        exit without listening
+  --uninstall-service   Delete that scheduled task and exit without listening
+  --service-task-name   Task name the service options create or delete; defaults to
+                        ${DEFAULT_SERVICE_TASK_NAME}
   --help                Print this help and exit
 
 The helper prints "secret file: <path>" at startup and a one-time "generated secret: <secret>" line
 when it created the file. Put that value into the host's @deepseek-ai/dsh-endpoint configuration as
 "secret". The first run restricts the secret file to the deploying account.
+
+--install-service creates the secret first, because the task runs without a console, and prints the
+generated value for the host configuration. The task runs as the installing account through an
+interactive token, holds no stored credentials, and needs no elevation to register. It starts the
+helper every five minutes and ignores a start while one is already running, so a helper that
+exited comes back within five minutes and two helpers never share the port. It runs only inside the
+installing account's session, so it stops when that account logs off.
 `
 }

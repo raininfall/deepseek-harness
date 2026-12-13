@@ -31,6 +31,8 @@ describe('endpoint helper arguments', () => {
       bind: '127.0.0.1',
       secretFile: defaultSecretPath(),
       showSecret: false,
+      serviceAction: undefined,
+      serviceTaskName: 'dsh-endpoint-helper',
       help: false,
     })
     expect(DEFAULT_HELPER_PORT).toBe(3082)
@@ -43,6 +45,8 @@ describe('endpoint helper arguments', () => {
       bind: '127.0.0.2',
       secretFile: '/tmp/secret',
       showSecret: false,
+      serviceAction: undefined,
+      serviceTaskName: 'dsh-endpoint-helper',
       help: false,
     })
     expect(parseHelperArgs(['--port=4001', '--bind=127.0.0.3', '--secret-file=/tmp/other'])).toEqual({
@@ -50,6 +54,8 @@ describe('endpoint helper arguments', () => {
       bind: '127.0.0.3',
       secretFile: '/tmp/other',
       showSecret: false,
+      serviceAction: undefined,
+      serviceTaskName: 'dsh-endpoint-helper',
       help: false,
     })
   })
@@ -100,9 +106,61 @@ describe('endpoint helper arguments', () => {
     expect(error.message).toContain('takes no value')
   })
 
+  it('selects the supervised mode without listening', () => {
+    expect(parseHelperArgs(['--install-service'])).toMatchObject({
+      serviceAction: 'install',
+      serviceTaskName: 'dsh-endpoint-helper',
+    })
+    expect(parseHelperArgs(['--uninstall-service', '--service-task-name', 'harness\\endpoint'])).toMatchObject({
+      serviceAction: 'uninstall',
+      serviceTaskName: 'harness\\endpoint',
+    })
+    expect(parseHelperArgs(['--install-service', '--service-task-name=harness-endpoint', '--port', '4000']))
+      .toMatchObject({ serviceAction: 'install', serviceTaskName: 'harness-endpoint', port: 4000 })
+  })
+
+  it('rejects combinations the supervised mode cannot honour', () => {
+    const both = rejection(['--install-service', '--uninstall-service'])
+    expect(both.code).toBe('CONFLICTING_OPTIONS')
+    expect(both.message).toContain('--install-service')
+
+    const secret = rejection(['--install-service', '--show-secret'])
+    expect(secret.code).toBe('CONFLICTING_OPTIONS')
+    expect(secret.message).toContain('--show-secret')
+
+    const reversed = rejection(['--uninstall-service', '--install-service'])
+    expect(reversed.code).toBe('CONFLICTING_OPTIONS')
+    expect(reversed.message).toContain('--uninstall-service')
+
+    const unused = rejection(['--service-task-name', 'other'])
+    expect(unused.code).toBe('CONFLICTING_OPTIONS')
+    expect(unused.message).toContain('--service-task-name requires')
+
+    const unusedDefault = rejection(['--service-task-name', 'dsh-endpoint-helper'])
+    expect(unusedDefault.code).toBe('CONFLICTING_OPTIONS')
+    expect(unusedDefault.message).toContain('--service-task-name requires')
+  })
+
+  it('rejects a task name Task Scheduler cannot store', () => {
+    for (const name of ['harness&endpoint', '-leading', 'trailing\\', 'spaced ', 'a<b']) {
+      const error = rejection(['--install-service', '--service-task-name', name])
+      expect(error.code, name).toBe('INVALID_TASK_NAME')
+      expect(error.message).toContain(name)
+    }
+  })
+
   it('mentions every option in the help text', () => {
     const usage = helperUsage()
-    for (const option of ['--port', '--bind', '--secret-file', '--show-secret', '--help']) {
+    for (const option of [
+      '--port',
+      '--bind',
+      '--secret-file',
+      '--show-secret',
+      '--install-service',
+      '--uninstall-service',
+      '--service-task-name',
+      '--help',
+    ]) {
       expect(usage).toContain(option)
     }
     expect(usage.endsWith('\n')).toBe(true)
