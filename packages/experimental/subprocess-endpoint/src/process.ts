@@ -265,7 +265,10 @@ export class EndpointSubprocess implements SubprocessHandle {
   private async drainInto(launched: Launched, stream: OutputStream, accept: (chunk: Buffer) => void): Promise<void> {
     while (!this.stopPumping) {
       const answer = await launched.session.read(launched.handle, stream, MAX_STREAM_PAYLOAD_BYTES)
-      if (answer.kind === 'failed') return
+      // Settlement stops pumping while a pull is still in flight, and `release` seals the collectors
+      // at that point: a payload that arrives afterwards has no collector left to append to.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- settlement can set the flag while this pull awaits.
+      if (this.stopPumping || answer.kind === 'failed') return
       if (answer.payload.length > 0) accept(answer.payload)
       if (answer.eof) return
     }

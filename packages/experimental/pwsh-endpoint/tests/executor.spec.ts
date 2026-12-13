@@ -420,6 +420,28 @@ describe('termination and deadline classification', () => {
     expect(await execution.result()).toMatchObject({ timedOut: true, exitCode: 0 })
     expect(endpoint.requests.some(request => request.op === 'kill')).toBe(false)
   })
+
+  it('drops a payload that arrives after the drain bound sealed the collectors', async () => {
+    const { executor, endpoint } = await harness({ graceMs: 20, maxOutputBytes: 8 })
+    // Every pull stays unanswered, as a pipe a breakaway survivor still holds open.
+    endpoint.handler = (request, self) => {
+      if (request.op === 'spawn') self.respond(request.id, { ok: true, handle: 72 })
+    }
+    const execution = await start(executor, { command: 'x', onExpiry: 'none' })
+    await expect.poll(() => endpoint.requests.some(request => request.op === 'read-stream')).toBe(true)
+    endpoint.send({ type: 'exit', result: { handle: wireHandle(72), code: 0 } })
+    await execution.done
+    // The helper finally answers a pull the drain had already given up on.
+    endpoint.send({
+      type: 'stream',
+      handle: wireHandle(72),
+      stream: OUTPUT_STREAM_STDOUT,
+      eof: false,
+      payload: Buffer.from('late\r\n', 'utf8'),
+    })
+    await new Promise((resolve) => { setTimeout(resolve, 50) })
+    expect(execution.readOutput().delta).toBe('')
+  })
 })
 
 describe('lost connections', () => {

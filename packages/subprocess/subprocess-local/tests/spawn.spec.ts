@@ -621,6 +621,18 @@ describe('OutputCollector', () => {
     expect(out!.spillPath).toBeUndefined()
   })
 
+  it('never opens another spill file for a chunk pushed after the seal', () => {
+    const collector = new OutputCollector(4, 'sealed', spillOptions(100).options)
+    collector.push(Buffer.from('aaaa'))
+    collector.push(Buffer.from('bbbb'))
+    const spillPath = collector.readFrom(0).spillPath!
+    collector.seal()
+    // A pull that resolved after settlement still hands over its payload.
+    collector.push(Buffer.from('cccc'))
+    expect(collector.readFrom(0).spillPath).toBe(spillPath)
+    expect(readFileSync(spillPath, 'utf8')).toBe('aaaabbbb')
+  })
+
   it('discards a spill that exceeds its configured cap', () => {
     const collector = new OutputCollector(4, 'bounded', spillOptions(8).options)
     collector.push(Buffer.from('aaaa'))

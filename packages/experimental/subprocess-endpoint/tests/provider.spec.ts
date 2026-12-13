@@ -155,6 +155,17 @@ class FakeSession implements EndpointSessionApi {
     for (const resolve of pending) resolve({ kind: 'failed', error: new Error('the endpoint connection closed') })
   }
 
+  /** Report the scripted exit now, without waiting for the streams to reach their end. */
+  exitNow(): void {
+    for (const process of this.processes.values()) this.reportExit(process)
+  }
+
+  /** Answer one stalled pull with a chunk, as a pipe a survivor still holds open would. */
+  deliverLate(payload: string): void {
+    const resolve = this.pending.shift()
+    resolve?.({ kind: 'chunk', payload: Buffer.from(payload, 'utf8'), eof: false })
+  }
+
   /** Report the exit of one process once its output is drained. */
   private settleExit(handle: number): void {
     const process = this.processes.get(handle)
@@ -396,6 +407,18 @@ describe('endpoint subprocess lifecycle', () => {
     const { runtime } = await harness({ stallStreams: true, exitOnSpawn: true, graceMs: 25 })
     const handle = runtime.spawn(spec())
     await expect(handle.done).resolves.toEqual({ exitCode: 0, signal: null })
+  })
+
+  it('drops a payload that arrives after the drain grace sealed the collectors', async () => {
+    const { runtime, endpoint } = await harness({ stallStreams: true, graceMs: 25 })
+    const handle = runtime.spawn(spec())
+    await vi.waitFor(() => { expect(endpoint.session.reads).toBeGreaterThan(1) })
+    endpoint.session.exitNow()
+    await expect(handle.done).resolves.toEqual({ exitCode: 0, signal: null })
+    // The helper answers the pull it had held open past settlement; the sealed collector keeps nothing.
+    endpoint.session.deliverLate('late\n')
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(handle.collected.stdout?.readFrom(0)).toMatchObject({ text: '', nextOffset: 0 })
   })
 })
 

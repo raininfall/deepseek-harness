@@ -213,7 +213,10 @@ export class EndpointProcess implements ShellExecution {
   private async drain(stream: OutputStream, collector: OutputCollector): Promise<void> {
     while (!this.stoppedDraining) {
       const answer = await this.options.session.read(this.options.handle, stream, MAX_STREAM_PAYLOAD_BYTES)
-      if (answer.kind === 'failed') return
+      // The drain bound can expire while this pull is in flight, and `finalize` seals the collectors
+      // at that point: a payload that arrives afterwards has no collector left to append to.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- settlement can set the flag while this pull awaits.
+      if (this.stoppedDraining || answer.kind === 'failed') return
       if (answer.payload.length > 0) collector.push(answer.payload)
       if (answer.eof) return
     }

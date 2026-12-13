@@ -285,8 +285,14 @@ export class OutputCollector {
    * missing its tail — while every in-memory read keeps working. Idempotent;
    * the spawn path seals both collectors at settlement so reads after exit
    * never point at a still-open file.
+   *
+   * Sealing is final for spilling: a chunk that still arrives afterwards is
+   * retained in the in-memory tail at most and never opens another spilling
+   * file, so the advertised spill path keeps naming the file this collector
+   * wrote.
    */
   seal(): void {
+    this.spillDisabled = true
     if (this.spillFd === undefined) return
     try {
       closeSync(this.spillFd)
