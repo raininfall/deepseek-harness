@@ -61,7 +61,8 @@
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  /* Standard single-line input radius from the shared scale. */
+  border-radius: var(--dsw-radius-md);
   outline: none;
 }
 
