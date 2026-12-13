@@ -7,7 +7,8 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { isAbsolute, resolve } from 'node:path'
+import { posix, win32 } from 'node:path'
+import { isAbsoluteWorkspacePath, isWindowsAbsolutePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
@@ -512,13 +513,17 @@ export class SubagentManager {
     })
   }
 
-  /** Capture the explicit or inherited directory while the parent still owns startup. */
+  /**
+   * Capture the explicit or inherited directory while the parent still owns startup. A relative request resolves
+   * with the parent directory's own spelling, so a Windows parent keeps its separators on a POSIX host.
+   */
   private async resolveDirectory(request: Pick<SubagentStartRequest, 'parent' | 'cwd'>, signal: AbortSignal): Promise<string> {
-    const cwd = request.cwd !== undefined && isAbsolute(request.cwd)
-      ? request.cwd
-      : resolve(await this.ctx.workingDirectory.ensure(request.parent, signal), request.cwd ?? '.')
+    const parentDirectory = await this.ctx.workingDirectory.ensure(request.parent, signal)
     signal.throwIfAborted()
-    return cwd
+    if (request.cwd === undefined) return parentDirectory
+    if (isAbsoluteWorkspacePath(request.cwd)) return request.cwd
+    const paths = isWindowsAbsolutePath(parentDirectory) ? win32 : posix
+    return paths.resolve(parentDirectory, request.cwd)
   }
 
   /**
