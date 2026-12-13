@@ -285,6 +285,46 @@ describe('a PAC configured by the operating system', () => {
       await dispose()
     }
   })
+
+  it('names the load failure in both diagnostics', async () => {
+    system.mockResolvedValue({ kind: 'settings', settings: { kind: 'pac', pacUrl } })
+    loadPac.mockRejectedValue(new Error('PAC request failed with status 500'))
+    const { dispose, reported } = await install()
+    try {
+      expect(reported).toEqual([
+        expect.stringMatching(/retrying once \(PAC request failed with status 500\)/u),
+        expect.stringMatching(/auto-configuration file \(PAC request failed with status 500\); connecting directly/u),
+      ])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('names a non-Error rejection in both diagnostics', async () => {
+    system.mockResolvedValue({ kind: 'settings', settings: { kind: 'pac', pacUrl } })
+    loadPac.mockRejectedValue('PAC server on strike')
+    const { dispose, reported } = await install()
+    try {
+      expect(reported).toEqual([
+        expect.stringMatching(/retrying once \(PAC server on strike\)/u),
+        expect.stringMatching(/\(PAC server on strike\); connecting directly/u),
+      ])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('refuses to start when the launcher requires the PAC and it cannot load', async () => {
+    system.mockResolvedValue({ kind: 'settings', settings: { kind: 'pac', pacUrl } })
+    loadPac.mockRejectedValue(new Error('ECONNREFUSED 127.0.0.1:1088'))
+    const reported: string[] = []
+    await expect(installProxyFromEnvironment(
+      env({ DSH_PROXY_PAC_REQUIRED: '1' }),
+      (message) => { reported.push(message) },
+    )).rejects.toThrow(/refusing to continue without the proxy/u)
+    // The failure still names the cause, so a supervisor log explains why it keeps restarting.
+    expect(reported).toEqual([expect.stringMatching(/ECONNREFUSED 127\.0\.0\.1:1088/u)])
+  })
 })
 
 describe('static proxies configured by the operating system', () => {

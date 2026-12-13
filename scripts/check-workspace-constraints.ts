@@ -225,6 +225,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-client-shortcuts': ['lib/protocol.js'],
   // The Feishu entry skill travels with the package; the guides it indexes stay in lark-cli.
   '@deepseek-ai/dsh-feishu': ['skills'],
+  // Policy, PAC, and system-proxy modules are shared chunks beside the entry.
+  '@deepseek-ai/dsh-http-proxy': ['lib/*-*.js'],
   // The WeCom plugin ships its entry skill; the upstream guides it indexes are downloaded at load.
   '@deepseek-ai/dsh-wecom': ['skills'],
   // The Tencent Meeting plugin ships its entry skill; the upstream guide it indexes is downloaded at load.

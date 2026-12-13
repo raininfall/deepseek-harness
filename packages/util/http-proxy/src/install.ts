@@ -529,6 +529,23 @@ function systemProxyDisabled(env: EnvLookup): boolean {
   return (env.get('DSH_SYSTEM_PROXY')?.value.trim().toLowerCase() ?? '') === 'off'
 }
 
+/** One line naming why a PAC load failed, so a crash log explains the failure. */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Opt-in strictness for launchers that are useless without the proxy.
+ *
+ * `DSH_PROXY_PAC_REQUIRED=1` turns a PAC that cannot be loaded into a startup failure instead of a
+ * lifetime of direct connections. Default off, so the behavior above stays unchanged.
+ * @param env - the launcher's environment snapshot.
+ * @returns whether this process must refuse to run without a working system PAC.
+ */
+function pacRequired(env: EnvLookup): boolean {
+  return (env.get('DSH_PROXY_PAC_REQUIRED')?.value.trim() ?? '') === '1'
+}
+
 /**
  * Resolve this process's proxy policy and install it.
  *
@@ -543,12 +560,15 @@ function systemProxyDisabled(env: EnvLookup): boolean {
  * A value the environment supplies but this package cannot use is reported and skipped rather than
  * thrown: the variable may have been exported for another tool, and a proxy the harness cannot use
  * must not stop the agent from starting. A system configuration that cannot be read or loaded is
- * reported the same way.
+ * reported the same way, unless the launcher set `DSH_PROXY_PAC_REQUIRED=1`: a system PAC that still
+ * fails after its retry then rejects, so a launcher that cannot work without the proxy fails at
+ * startup instead of connecting directly for its lifetime.
  *
  * @param env - the launch environment, whose own layering already prefers real variables over `.env` files.
  * @param report - receives one message per rejected value or unusable system configuration.
  * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
  * @returns a disposer restoring the previous dispatcher, policy, and environment.
+ * @throws {Error} when `DSH_PROXY_PAC_REQUIRED=1` and the system PAC cannot be loaded after its retry.
  */
 export async function installProxyFromEnvironment(
   env: EnvLookup,
@@ -566,15 +586,19 @@ export async function installProxyFromEnvironment(
         const pacUrl = result.settings.pacUrl
         try {
           return await installPacPolicy(env, pacUrl, report, options)
-        } catch {
+        } catch (error) {
           // A process that gives up here connects directly for its lifetime, so one retry absorbs a
           // PAC server that was still starting when this process resolved its policy.
-          report('could not load the system proxy auto-configuration file; retrying once')
+          report(`could not load the system proxy auto-configuration file; retrying once (${describeError(error)})`)
           await new Promise<void>((resolve) => { setTimeout(resolve, PAC_RELOAD_DELAY_MS) })
           try {
             return await installPacPolicy(env, pacUrl, report, options)
-          } catch {
-            report('could not load the system proxy auto-configuration file; connecting directly')
+          } catch (retryError) {
+            const failure = `could not load the system proxy auto-configuration file (${describeError(retryError)})`
+            // A launcher that requires the PAC is unusable without it: fail loudly so its supervisor
+            // restarts the process, instead of answering every request direct for the process's life.
+            if (pacRequired(env)) throw new Error(`${failure}; refusing to continue without the proxy`)
+            report(`${failure}; connecting directly`)
             return await installGlobalProxy(DIRECT_POLICY, options)
           }
         }
