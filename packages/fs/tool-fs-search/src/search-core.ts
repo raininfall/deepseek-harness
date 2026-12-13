@@ -20,10 +20,11 @@
  * @module @deepseek-ai/dsh-tool-fs-search/search-core
  */
 
-import { isAbsolute, relative, sep } from 'node:path'
+import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { spawnRipgrep } from '@deepseek-ai/dsh-util-ripgrep'
 export { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
+import { isWindowsAbsolutePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { ItemRetainer, TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
@@ -295,15 +296,20 @@ export async function runRipgrep(
  * deployments where both resolve the same workspace (the documented v1
  * deployment requirement).
  *
+ * The workdir names the world the search ran in, so its spelling selects the
+ * path arithmetic: a Windows session prints `C:\…` even when the Host is
+ * POSIX, and host arithmetic would leave those paths un-relativized.
+ *
  * @param path - one path as ripgrep printed it.
  * @param workdir - the resolved workdir the command ran in.
  * @returns the workdir-relative display path when possible, else `path` unchanged.
  */
 export function toWorkdirRelative(path: string, workdir: string): string {
-  if (!isAbsolute(path)) return path
-  const rel = relative(workdir, path)
+  const dialect = isWindowsAbsolutePath(workdir) || isWindowsAbsolutePath(path) ? win32 : posix
+  if (!dialect.isAbsolute(path)) return path
+  const rel = dialect.relative(workdir, path)
   if (rel.length === 0) return '.'
-  if (rel === '..' || rel.startsWith(`..${sep}`)) return path
+  if (rel === '..' || rel.startsWith(`..${dialect.sep}`)) return path
   return rel
 }
 

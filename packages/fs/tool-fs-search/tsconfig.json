@@ -48,6 +48,9 @@
       "path": "../../util/ripgrep"
     },
     {
+      "path": "../../util/workspace-path"
+    },
+    {
       "path": "../../experimental/environment"
     }
   ]

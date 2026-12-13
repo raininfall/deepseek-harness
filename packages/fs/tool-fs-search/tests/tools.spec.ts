@@ -1322,6 +1322,16 @@ describe('helpers', () => {
     expect(toWorkdirRelative('/w/../up.ts', '/w')).toBe('/w/../up.ts')
   })
 
+  it('toWorkdirRelative uses the workdir dialect for a Windows session', () => {
+    expect(toWorkdirRelative('C:\\work\\src\\a.ts', 'C:\\work')).toBe('src\\a.ts')
+    expect(toWorkdirRelative('C:\\work', 'C:\\work')).toBe('.')
+    expect(toWorkdirRelative('C:\\other\\a.ts', 'C:\\work')).toBe('C:\\other\\a.ts')
+    expect(toWorkdirRelative('D:\\work\\a.ts', 'C:\\work')).toBe('D:\\work\\a.ts')
+    expect(toWorkdirRelative('src\\a.ts', 'C:\\work')).toBe('src\\a.ts')
+    // UNC workdirs follow the same arithmetic.
+    expect(toWorkdirRelative('\\\\server\\share\\w\\a.ts', '\\\\server\\share\\w')).toBe('a.ts')
+  })
+
   it('previewLine keeps a within-budget line untouched', () => {
     expect(previewLine('short', 100)).toBe('short')
   })
