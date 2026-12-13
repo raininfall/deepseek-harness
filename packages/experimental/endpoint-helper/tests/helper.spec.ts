@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   connectEndpointChannel,
   type EndpointChannel,
@@ -8,6 +8,14 @@ import {
 } from '@deepseek-ai/dsh-windows-endpoint'
 import { startEndpointHelper, type RunningEndpointHelper } from '../src/index.ts'
 
+/** What the mocked ripgrep discovery reports for the next helper start. */
+const packagedRipgrep = vi.hoisted(() => ({ directory: undefined as string | undefined }))
+
+vi.mock('../src/ripgrep.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/ripgrep.ts')>()
+  return { ...actual, resolveRipgrepDirectory: () => packagedRipgrep.directory }
+})
+
 const SECRET = 'ab'.repeat(32)
 const LOCAL_HOST = '127.0.0.1'
 
@@ -15,6 +23,7 @@ const openHelpers: RunningEndpointHelper[] = []
 const openChannels: EndpointChannel[] = []
 
 afterEach(async () => {
+  packagedRipgrep.directory = undefined
   for (const channel of openChannels.splice(0)) channel.destroy()
   for (const helper of openHelpers.splice(0)) await helper.close()
 })
@@ -94,6 +103,13 @@ function nextFrame(channel: EndpointChannel): Promise<EndpointFrame> {
 }
 
 describe('deployable endpoint helper', () => {
+  it('announces the packaged ripgrep directory it adds to PATH', async () => {
+    packagedRipgrep.directory = '/opt/rg/bin'
+    const logs = recorder()
+    await connectHelper(logs)
+    expect(logs.lines[0]).toBe('ripgrep: /opt/rg/bin')
+  })
+
   it('accepts a channel presenting the configured secret and reports its peer', async () => {
     const logs = recorder()
     const { helper, accepted } = await connectHelper(logs)

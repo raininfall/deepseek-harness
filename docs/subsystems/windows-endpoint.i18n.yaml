@@ -12,8 +12,8 @@
   en: 228d9e8c73de78e9
   zh: 15053a7ce3ab0e8a
 /windows-execution-endpoint/shared-connection-and-providers:
-  en: 19e97f89c4288d50
-  zh: d476ba1414406ff3
+  en: ef1b6b6c0e7f2fb0
+  zh: 37cd29c01bd2dc10
 /windows-execution-endpoint/scoping-the-endpoint-to-selected-workspaces:
   en: 25c298c890f5b53e
   zh: 6dc7eb037e27de85
@@ -33,11 +33,11 @@
   en: 4fee3b27b9eec393
   zh: 1b0e13a20e546461
 /windows-execution-endpoint/deployment/on-the-windows-machine:
-  en: b6a1d2d144700a7d
-  zh: 6113bd739eb8ff95
+  en: c47eea09aa921eb7
+  zh: 4d07819a311b7cd0
 /windows-execution-endpoint/deployment/on-the-harness-host:
-  en: 5213d3a34343fae4
-  zh: 4a05f4b41e8bf750
+  en: d9b31832fc926a36
+  zh: 30ff250bc357ccba
 /windows-execution-endpoint/deployment/network-exposure:
   en: a3a7fc57c62aae9a
   zh: 908b1a0a4743c1b9

@@ -17,6 +17,7 @@ import type { TLSSocket } from 'node:tls'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import { createFileSystemExtension } from '@deepseek-ai/dsh-fs-endpoint/helper'
 import { createSubprocessExtension } from '@deepseek-ai/dsh-subprocess-endpoint/helper'
+import { environmentWithRipgrep, resolveRipgrepDirectory } from './ripgrep.ts'
 import {
   attachEndpointHelper,
   EndpointTransportError,
@@ -80,6 +81,15 @@ export interface RunningEndpointHelper {
 export async function startEndpointHelper(options: EndpointHelperOptions): Promise<RunningEndpointHelper> {
   const bind = options.bind ?? DEFAULT_BIND
   const log = options.log ?? ((): void => {})
+  // The packaged ripgrep belongs to this machine, so its directory joins PATH before any channel
+  // resolves a bare `rg`; a deployment without it keeps `ripgrepPath` as the only source.
+  const ripgrepDirectory = resolveRipgrepDirectory()
+  const subprocessEnv = ripgrepDirectory === undefined
+    ? undefined
+    : environmentWithRipgrep(process.env, ripgrepDirectory)
+  log(ripgrepDirectory === undefined
+    ? 'ripgrep: packaged binary not installed; name ripgrepPath for remote searches'
+    : `ripgrep: ${ripgrepDirectory}`)
   const helpers = new Set<EndpointHelper>()
   const channels = new Set<EndpointChannel>()
   // The TLS server reports the peer address before it invokes the connection callback, so this
@@ -95,7 +105,7 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
       channel,
       extensions: [
         createFileSystemExtension(options.cwd === undefined ? {} : { cwd: options.cwd }),
-        createSubprocessExtension(),
+        createSubprocessExtension(subprocessEnv === undefined ? {} : { env: subprocessEnv }),
       ],
     }, options.internals)
     helpers.add(helper)

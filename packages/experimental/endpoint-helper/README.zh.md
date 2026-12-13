@@ -62,22 +62,25 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 
 ### 部署布局
 
-发布包以两个文件的形式复制到 Windows 机器，并在旁边安装 Koffi：
+发布包以两个文件的形式复制到 Windows 机器，并另用两条 npm 安装把 Koffi 与 ripgrep 放在旁边：
 
 | 条目 | 内容 |
 |---|---|
 | `package.json` | 发布清单；Node 从中读取 `"type": "module"` 与 bin 映射 |
 | `lib/bin.js` | 打包产物；除 Koffi 之外的所有依赖都在其中 |
 | `node_modules/koffi` | 在 Windows 机器上从 npm 安装的 Koffi |
+| `node_modules/@vscode/ripgrep` | 在 Windows 机器上从 npm 安装的 ripgrep；helper 把它的目录加入子进程 `PATH` |
 
 构建把 Koffi 标记为外部依赖，因此它留在打包产物之外：打包进来的 [`dsh-windows-endpoint`](../windows-endpoint/README.zh.md) 在创建第一个 Job Object 时通过 `createRequire` 加载它，打包进来的文件系统 provider 的 Windows ACL 路径也按名字 import 它。它的原生二进制来自 npm 在安装时按平台选择的可选包，因此必须安装在运行 helper 的机器上。缺少 Koffi 只会让第一次 `spawn` 失败，不会影响监听器。
+
+ripgrep 是第二条可选安装。helper 启动时从自己的目录解析 `@vscode/ripgrep`，并把该包的可执行文件目录加到每个 spawn 进程继承的 `PATH` 前面，因此远端组合在 `dsh-tool-fs-search` 的 `ripgrepPath` 里写 `rg` 即可，不必给绝对路径。没有安装该包时 helper 仍然启动并服务其余全部原语：它只打印一行 `ripgrep:`，此后的远端搜索需要显式指定可执行文件。
 
 先在部署目录里安装 Koffi，再放入 helper 文件，这样 npm 就不会读取含有 workspace 依赖的清单：
 
 ```text
 mkdir C:\dsh-endpoint
 cd C:\dsh-endpoint
-npm install --no-save koffi@3.1.1
+npm install --no-save koffi@3.1.1 @vscode/ripgrep@1.18.0
 copy <host-path>\dsh-endpoint-helper\package.json .
 copy <host-path>\dsh-endpoint-helper\lib\bin.js lib\
 node lib\bin.js --port 3082
@@ -133,12 +136,13 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 
 **ACL 执行器。** `restrictSecretFileAcl` 接受可注入的执行器，使 Windows 参数列表可在任意宿主机上测试；它还接受可选的平台覆盖，让测试无需该命令即可模拟 `win32`。默认执行器不经过 shell 直接启动 `icacls`，并通过 `EndpointSecretError` 的 `SECRET_ACL_FAILED` 报告启动失败、非零退出码及其标准错误。
 
-**打包产物。** `tsdown.config.ts` 按普通外部依赖构建 `index`，并以 `noExternal: [/.*/]`、`external: ['koffi']` 与 `inlineDynamicImports` 构建 `bin`，因此部署只需复制一个文件。Koffi 保持外部，因为它的原生二进制属于安装它的机器；部署把它放在 `lib/bin.js` 旁边。其他 workspace 包使用的 stage-3 装饰器由仓库构建所用的同一个 tsdown 装饰器插件降级。bin 的 banner 记录包名、版本与构建时的 Node 引擎范围。
+**打包产物。** `tsdown.config.ts` 按普通外部依赖构建 `index`，并以 `noExternal: [/.*/]`、`external: ['koffi']` 与 `inlineDynamicImports` 构建 `bin`，因此部署只需复制一个文件。Koffi 保持外部，因为它的原生二进制属于安装它的机器；部署把它放在 `lib/bin.js` 旁边。`@vscode/ripgrep` 同样留在打包产物之外：[`src/ripgrep.ts`](src/ripgrep.ts) 用 `createRequire` 从部署目录解析它，因此平台二进制来自 Windows 机器上的 npm 安装，而不是构建宿主机。其他 workspace 包使用的 stage-3 装饰器由仓库构建所用的同一个 tsdown 装饰器插件降级。bin 的 banner 记录包名、版本与构建时的 Node 引擎范围。
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `startEndpointHelper`、通道接受、helper 接入与关闭生命周期 |
 | [`src/secret.ts`](src/secret.ts) | 默认路径、首跑生成、校验与 ACL 限制 |
+| [`src/ripgrep.ts`](src/ripgrep.ts) | 打包 ripgrep 的查找，以及 spawn 进程继承的 `PATH` 条目 |
 | [`src/args.ts`](src/args.ts) | 命令行解析、类型化用法错误与帮助文本 |
 | [`src/bin.ts`](src/bin.ts) | 可执行入口：输出行、信号关闭与退出码 |
 | `tests/` | 参数解析、secret 创建与复用、模拟 Windows ACL，以及真实临时端口上的通道往返 |
@@ -166,6 +170,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 - **没有 confinement** —— helper 以部署账户的权限运行，不携带任何沙箱原语。Allowed roots 在 provider 侧限制模型提供的文件系统路径；shell 执行器跑的命令仍能触达该账户可达的一切。
 - **Windows ACL 不可携带** —— 把 secret 文件复制到另一个账户或另一台机器不会带上该限制。在目标机器上运行一次 helper，或重新执行 `icacls`。
 - **Koffi 需手工安装** —— 打包产物没有它也能启动，但第一次 `spawn` 需要 `lib/bin.js` 旁边的 `node_modules/koffi`；helper 不负责安装或修复它。
+- **ripgrep 需手工安装** —— helper 只把 npm 安装的 `@vscode/ripgrep` 加入子进程 `PATH`；没有它时远端搜索必须显式给出 `ripgrepPath`。
 - **loopback 需要隧道** —— 默认绑定没有证书路径，因此从另一台机器访问 helper 需要 SSH 端口转发或等价隧道。没有中继、发现或 TLS 回退。
 - **没有服务监督** —— helper 不会把自己注册成 Windows 服务或计划任务，也不会在崩溃后重启。部署方自行提供监督程序。
 - **没有配置文件或环境变量覆盖** —— 每个设置都通过命令行选项传入，`--secret-file` 按原样使用，因此由 shell 计算出的路径必须已经展开。

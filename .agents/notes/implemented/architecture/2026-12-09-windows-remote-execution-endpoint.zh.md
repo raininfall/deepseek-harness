@@ -54,7 +54,7 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 扩展在同一条通道上承载其余请求族，经 helper 的 extension 点分派。`fs.resolve`、`fs.lstat`、`fs.stat`、`fs.list`、`fs.readText`、`fs.readBytes`、`fs.readRange`、`fs.streamOpen`/`fs.streamNext`/`fs.streamClose`、`fs.write`、`fs.writeBytes`、`fs.edit`、`fs.patch`、`fs.delete` 与 `fs.move` 是其中之一；文本与字节负载以 base64 传输，整文本读取按 chunk 拉取。helper 运行仓库的本地文件系统 provider，因此发布、版本守卫与文本规则与本地运行一致。部署方声明 allowed roots；provider 在拥有文件的机器上解析规范 target，并在每个操作前后以 `FS_SANDBOX_DENIED` 拒绝所有 root 之外的 target。
 
-第二个族服务进程 seam 的其余事实：`subprocess.resolve-executable` 用 helper 的 `PATH` 与 `PATHEXT` 解析裸名字，并把绝对路径校验为可执行文件；`subprocess.environment` 回报该执行世界的平台与默认 shell。[`dsh-subprocess-endpoint`](../../../../packages/experimental/subprocess-endpoint/README.zh.md) 经它们为批处理进程提供 `ctx.subprocess`，于是通过 seam spawn 的消费者就在它所读的文件旁边运行。[`dsh-tool-fs-search`](../../../../packages/fs/tool-fs-search/README.zh.md) 通过其 `ripgrepPath` 配置触达远端机器上的 ripgrep，因为打包二进制的路径属于 harness 宿主机。
+第二个族服务进程 seam 的其余事实：`subprocess.resolve-executable` 用 helper 的 `PATH` 与 `PATHEXT` 解析裸名字，并把绝对路径校验为可执行文件；`subprocess.environment` 回报该执行世界的平台与默认 shell。[`dsh-subprocess-endpoint`](../../../../packages/experimental/subprocess-endpoint/README.zh.md) 经它们为批处理进程提供 `ctx.subprocess`，于是通过 seam spawn 的消费者就在它所读的文件旁边运行。[`dsh-tool-fs-search`](../../../../packages/fs/tool-fs-search/README.zh.md) 通过其 `ripgrepPath` 配置触达 helper 旁边安装的 ripgrep：helper 把该包加入 spawn 进程的 `PATH`，因此 `rg` 可以解析，绝对路径仍可覆盖它。
 
 不变量：transport 丢失即进程消亡（kill-on-close job，不重连、不重放）；`exit` 是结果，不是 response 错误；deadline 由 host 侧 arm；一个 context 一条共享连接；allowed roots 在 provider 侧执行，不在 helper。
 
@@ -96,7 +96,7 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 连接一次性使用：它结算承载过的每个进程，后续操作打开新连接。任何东西都不重放，因为重复 `spawn` 会把命令跑两次。
 
-`glob` 与 `grep` 继续沿用既有的 `tool-fs-search` 工具定义，改变的只是它们解析到的可执行文件。把部署从 `subprocess-local` 迁到 `subprocess-endpoint` 需要用 `ripgrepPath` 指向 Windows 机器上的 ripgrep，否则搜索会在 spawn 之前以 `SEARCH_FAILED` 失败。
+`glob` 与 `grep` 继续沿用既有的 `tool-fs-search` 工具定义，改变的只是它们解析到的可执行文件。把部署从 `subprocess-local` 迁到 `subprocess-endpoint` 需要用 `ripgrepPath` 指向 `rg`（由 helper 安装的包提供）或绝对可执行文件，否则搜索会在 spawn 之前以 `SEARCH_FAILED` 失败。
 
 ## 验证
 

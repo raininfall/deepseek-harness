@@ -24,7 +24,7 @@ Extensions carry other request families beside the process primitives. [`dsh-fs-
 
 `dsh-pwsh-endpoint` provides `ctx.shell` with `pwsh -NoLogo -NoProfile -NonInteractive -Command`; `dsh-fs-endpoint` provides `ctx.fs` with the local provider's publication and guard rules running on the remote machine; `dsh-subprocess-endpoint` provides `ctx.subprocess` for batch processes on that machine. A composition mounts one provider per seam, so neither the model tools nor their schemas differ from a local run.
 
-`glob` and `grep` run the packaged ripgrep binary, whose path belongs to the harness host, so a remote-process composition names that machine's executable through `dsh-tool-fs-search`'s `ripgrepPath`. The subprocess provider rejects a `'pipe'` standard input and a separate control channel, which leaves an LSP server and a persistent shell on the host until the endpoint gains a runtime input and terminal primitive.
+`glob` and `grep` run the ripgrep installed beside the helper: the helper puts that package's directory on the `PATH` its spawned processes inherit, so a remote composition names `rg` through `dsh-tool-fs-search`'s `ripgrepPath`, and an absolute path still overrides it. The subprocess provider rejects a `'pipe'` standard input and a separate control channel, which leaves an LSP server and a persistent shell on the host until the endpoint gains a runtime input and terminal primitive.
 
 ## Scoping the endpoint to selected workspaces
 
@@ -75,7 +75,7 @@ A deployment that also runs local sessions mounts the endpoint providers inside 
                 name: '@deepseek-ai/dsh-tool-fs'
               - id: tool-fs-search
                 name: '@deepseek-ai/dsh-tool-fs-search'
-                config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+                config: { sampleOverCapGlobResults: false, ripgrepPath: rg }
           - id: delegation
             name: cordis:group
             group: true
@@ -145,12 +145,12 @@ A deployment has two sides: the Windows machine runs `dsh-endpoint-helper`, and 
 
 ### On the Windows machine
 
-The helper publishes as two files, `package.json` and `lib/bin.js`, plus a Koffi installation assembled on that machine. The running helper attaches the filesystem and subprocess request families to every channel. Copy the two files into a directory such as `C:\dsh-endpoint`, keeping `bin.js` under `lib\`, and install Koffi from npm in that directory before the published manifest lands there: Koffi's native binary comes from the platform-specific optional package that npm selects at install time, and the manifest names workspace dependencies that npm cannot resolve.
+The helper publishes as two files, `package.json` and `lib/bin.js`, plus Koffi and ripgrep installations assembled on that machine. The running helper attaches the filesystem and subprocess request families to every channel. Copy the two files into a directory such as `C:\dsh-endpoint`, keeping `bin.js` under `lib\`, and install both packages from npm in that directory before the published manifest lands there: their native binaries come from the platform-specific optional packages that npm selects at install time, and the manifest names workspace dependencies that npm cannot resolve.
 
 ```text
 mkdir C:\dsh-endpoint
 cd C:\dsh-endpoint
-npm install --no-save koffi@3.1.1
+npm install --no-save koffi@3.1.1 @vscode/ripgrep@1.18.0
 copy <host-path>\package.json .
 copy <host-path>\lib\bin.js lib\
 dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
@@ -182,7 +182,7 @@ Put the printed secret into the `@deepseek-ai/dsh-endpoint` configuration and mo
     cwd: C:\projects\workspace
 ```
 
-The providers declare `inject = ['endpoint']`, so the one authenticated channel serves the filesystem, subprocess, and PowerShell providers. A deployment that mounts `tool-fs-search` also names ripgrep on the Windows machine with `ripgrepPath`, because the packaged binary's path belongs to the harness host.
+The providers declare `inject = ['endpoint']`, so the one authenticated channel serves the filesystem, subprocess, and PowerShell providers. A deployment that mounts `tool-fs-search` names `rg` with `ripgrepPath`, which the helper's installed `@vscode/ripgrep` supplies; an absolute path still works when the deployment installs ripgrep elsewhere.
 
 ### Network exposure
 

@@ -62,22 +62,25 @@ Malformed content fails the start. The error names the file and says whether it 
 
 ### Deployment layout
 
-The published package is copied to the Windows machine as two files, and Koffi is installed beside them:
+The published package is copied to the Windows machine as two files, and two npm installs bring Koffi and ripgrep beside them:
 
 | Entry | Content |
 |---|---|
 | `package.json` | The published manifest; Node reads `"type": "module"` and the bin mapping from it |
 | `lib/bin.js` | The bundle; every dependency except Koffi is inside it |
 | `node_modules/koffi` | Koffi installed from npm on the Windows machine |
+| `node_modules/@vscode/ripgrep` | ripgrep installed from npm on the Windows machine; the helper puts its directory on the child `PATH` |
 
 The build marks Koffi external so it stays outside the bundle: the bundled [`dsh-windows-endpoint`](../windows-endpoint/README.md) loads it through `createRequire` when it creates its first Job Object, and the bundled filesystem provider's Windows ACL path imports it by name. Its native binary comes from a platform-specific optional package that npm selects at install time, so it must be installed on the machine that runs the helper. A missing Koffi fails the first `spawn`, not the listener.
+
+Ripgrep is a second optional install. At startup the helper resolves `@vscode/ripgrep` from its own directory and prepends that package's executable directory to the `PATH` every spawned process inherits, so a remote composition names `rg` in `dsh-tool-fs-search`'s `ripgrepPath` instead of an absolute path. A deployment that omits the package still starts and serves every other primitive: it logs one `ripgrep:` line, and remote searches then need an explicit executable.
 
 Install Koffi in the deployment directory before the helper files land there, so npm never reads a manifest that names workspace dependencies:
 
 ```text
 mkdir C:\dsh-endpoint
 cd C:\dsh-endpoint
-npm install --no-save koffi@3.1.1
+npm install --no-save koffi@3.1.1 @vscode/ripgrep@1.18.0
 copy <host-path>\dsh-endpoint-helper\package.json .
 copy <host-path>\dsh-endpoint-helper\lib\bin.js lib\
 node lib\bin.js --port 3082
@@ -133,12 +136,13 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 
 **The ACL runner.** `restrictSecretFileAcl` takes an injectable runner so the Windows argument list is testable on any host, and an optional platform override so tests can simulate `win32` without the command. The default runner starts `icacls` without a shell and reports a spawn failure, a non-zero exit, and its standard error through `EndpointSecretError` with code `SECRET_ACL_FAILED`.
 
-**The bundle.** `tsdown.config.ts` builds `index` with the ordinary externals and builds `bin` with `noExternal: [/.*/]`, `external: ['koffi']`, and `inlineDynamicImports`, so the deployment copies one file. Koffi stays external because its native binary belongs to the machine that installs it; the deployment puts it beside `lib/bin.js`. The stage-3 decorators other workspace packages use are lowered by the same tsdown decorator plugin the repository build applies. The bin banner records the package name, version, and the Node engine range it was built against.
+**The bundle.** `tsdown.config.ts` builds `index` with the ordinary externals and builds `bin` with `noExternal: [/.*/]`, `external: ['koffi']`, and `inlineDynamicImports`, so the deployment copies one file. Koffi stays external because its native binary belongs to the machine that installs it; the deployment puts it beside `lib/bin.js`. `@vscode/ripgrep` also stays outside the bundle: [`src/ripgrep.ts`](src/ripgrep.ts) resolves it from the deployment directory with `createRequire`, so the platform binary comes from the npm install on the Windows machine rather than from the build host. The stage-3 decorators other workspace packages use are lowered by the same tsdown decorator plugin the repository build applies. The bin banner records the package name, version, and the Node engine range it was built against.
 
 | File | Responsibility |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `startEndpointHelper`, channel acceptance, helper attachment, close lifecycle |
 | [`src/secret.ts`](src/secret.ts) | Default path, first-run generation, validation, ACL restriction |
+| [`src/ripgrep.ts`](src/ripgrep.ts) | Packaged ripgrep lookup and the `PATH` entry spawned processes inherit |
 | [`src/args.ts`](src/args.ts) | Command-line parsing, the typed usage error, and the help text |
 | [`src/bin.ts`](src/bin.ts) | The executable entry: output lines, signal shutdown, exit codes |
 | `tests/` | Argument parsing, secret creation and reuse, simulated Windows ACLs, and a real ephemeral-port channel round trip |
@@ -166,6 +170,7 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 - **No confinement** — the helper runs with the deploying account's authority and carries no sandbox primitive. Allowed roots fence model-supplied filesystem paths in the provider; a command the shell executor runs can still reach what that account can reach.
 - **The Windows ACL is not portable** — copying the secret file to another account or machine does not carry the restriction. Run the helper once on the destination or apply `icacls` again.
 - **Koffi is installed by hand** — the bundle starts without it, but the first `spawn` needs `node_modules/koffi` beside `lib/bin.js`; nothing in the helper installs or repairs it.
+- **Ripgrep is installed by hand** — the helper only adds an npm-installed `@vscode/ripgrep` to the child `PATH`; without it remote searches must name `ripgrepPath` explicitly.
 - **Loopback needs a tunnel** — the default bind has no certificate path, so reaching the helper from another machine requires SSH port forwarding or an equivalent tunnel. There is no relay, discovery, or TLS fallback.
 - **No service supervision** — the helper does not register itself as a Windows service or scheduled task, and it does not restart after a crash. A deployment supplies its own supervisor.
 - **No configuration files or environment overrides** — every setting arrives as a command-line option, and `--secret-file` is used verbatim, so a shell-computed path must already be expanded.

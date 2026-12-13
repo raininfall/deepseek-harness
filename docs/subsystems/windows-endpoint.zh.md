@@ -24,7 +24,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 `dsh-pwsh-endpoint` 以 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 提供 `ctx.shell`；`dsh-fs-endpoint` 在远端机器上运行本地 provider 的发布与守卫规则来提供 `ctx.fs`；`dsh-subprocess-endpoint` 为该机器上的批处理进程提供 `ctx.subprocess`。一个组合为每个 seam 挂载一个 provider，因此模型工具及其 schema 与本地运行没有差别。
 
-`glob` 与 `grep` 运行打包的 ripgrep 二进制，其路径属于 Harness 宿主机，因此远端进程组合通过 `dsh-tool-fs-search` 的 `ripgrepPath` 指定那台机器的可执行文件。subprocess provider 拒绝 `'pipe'` 标准输入与独立的 control 通道，因此在端点获得运行时输入与终端原语之前，LSP server 与常驻 shell 仍留在宿主机。
+`glob` 与 `grep` 运行 helper 旁边安装的 ripgrep：helper 把该包的目录加到 spawn 进程继承的 `PATH` 上，因此远端组合在 `dsh-tool-fs-search` 的 `ripgrepPath` 里写 `rg` 即可，绝对路径仍可覆盖它。subprocess provider 拒绝 `'pipe'` 标准输入与独立的 control 通道，因此在端点获得运行时输入与终端原语之前，LSP server 与常驻 shell 仍留在宿主机。
 
 ## 把端点限定到指定工作空间
 
@@ -75,7 +75,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
                 name: '@deepseek-ai/dsh-tool-fs'
               - id: tool-fs-search
                 name: '@deepseek-ai/dsh-tool-fs-search'
-                config: { sampleOverCapGlobResults: false, ripgrepPath: 'C:\tools\rg.exe' }
+                config: { sampleOverCapGlobResults: false, ripgrepPath: rg }
           - id: delegation
             name: cordis:group
             group: true
@@ -145,12 +145,12 @@ Session 的工作目录就是远端 workspace 路径，因此宿主机在该处�
 
 ### 在 Windows 机器上
 
-运行中的 helper 为每条通道挂载文件系统族与 subprocess 族。helper 以两个文件发布：`package.json` 与 `lib/bin.js`；此外还要在该机器上准备 Koffi 安装。把两个文件复制到例如 `C:\dsh-endpoint` 的目录，`bin.js` 保持在 `lib\` 下；在发布清单落位之前，先在该目录里从 npm 安装 Koffi：Koffi 的原生二进制来自 npm 在安装时按平台选择的可选包，而发布清单里含有 npm 无法解析的 workspace 依赖。
+运行中的 helper 为每条通道挂载文件系统族与 subprocess 族。helper 以两个文件发布：`package.json` 与 `lib/bin.js`；此外还要在该机器上准备 Koffi 与 ripgrep 安装。把两个文件复制到例如 `C:\dsh-endpoint` 的目录，`bin.js` 保持在 `lib\` 下；在发布清单落位之前，先在该目录里从 npm 安装这两个包：它们的原生二进制来自 npm 在安装时按平台选择的可选包，而发布清单里含有 npm 无法解析的 workspace 依赖。
 
 ```text
 mkdir C:\dsh-endpoint
 cd C:\dsh-endpoint
-npm install --no-save koffi@3.1.1
+npm install --no-save koffi@3.1.1 @vscode/ripgrep@1.18.0
 copy <host-path>\package.json .
 copy <host-path>\lib\bin.js lib\
 dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
@@ -182,7 +182,7 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
     cwd: C:\projects\workspace
 ```
 
-这些 provider 声明 `inject = ['endpoint']`，因此这一条认证通道同时服务文件系统、subprocess 与 PowerShell provider。挂载 `tool-fs-search` 的部署还要用 `ripgrepPath` 指定 Windows 机器上的 ripgrep，因为打包二进制的路径属于 harness 宿主机。
+这些 provider 声明 `inject = ['endpoint']`，因此这一条认证通道同时服务文件系统、subprocess 与 PowerShell provider。挂载 `tool-fs-search` 的部署在 `ripgrepPath` 里写 `rg`，由 helper 安装的 `@vscode/ripgrep` 提供；部署把 ripgrep 装在别处时，绝对路径仍然有效。
 
 ### 网络暴露
 
