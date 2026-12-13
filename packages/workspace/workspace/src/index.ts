@@ -684,7 +684,7 @@ export class WorkspaceRegistry extends Service {
 
   private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
     for (const entity of this.entities.values()) {
-      if (entity.path === canonical) return entity
+      if (sameExecutionWorldDirectory(entity.path, canonical)) return entity
     }
 
     const workspaceName = title ?? defaultWorkspaceTitle(canonical)
@@ -938,7 +938,13 @@ export class WorkspaceRegistry extends Service {
     const paths = new Map<string, WorkspaceId>()
     const accounted = new Map<SessionId, WorkspaceId>()
     for (const [id, record] of table.entries()) {
-      const pathHolder = paths.get(record.path)
+      let pathHolder: WorkspaceId | undefined
+      for (const [prior, holder] of paths) {
+        if (sameExecutionWorldDirectory(prior, record.path)) {
+          pathHolder = holder
+          break
+        }
+      }
       if (pathHolder !== undefined) {
         throw new Error(
           `workspace domain is inconsistent: path '${record.path}' is claimed `

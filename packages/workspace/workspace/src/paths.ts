@@ -51,7 +51,7 @@ export function defaultWorkspaceTitle(
 ): string {
   // A path in another execution world's dialect is titled with that world's rules, so a Windows
   // workspace registered from a POSIX host keeps the final segment instead of the whole spelling.
-  const pathApi = /^[A-Za-z]:|^\\\\/u.test(path) || platform === 'win32' ? win32 : posix
+  const pathApi = (/^[A-Za-z]:|^\\\\/u.test(path) || platform === 'win32') ? win32 : posix
   return pathApi.basename(path) || pathApi.parse(path).root
 }
 
