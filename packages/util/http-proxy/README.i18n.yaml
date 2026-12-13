@@ -23,6 +23,9 @@
 /deepseek-ai-dsh-http-proxy/use-this-package/what-the-policy-reads:
   en: a1f74dd3a34ed97e
   zh: d9440a0666caccb6
+/deepseek-ai-dsh-http-proxy/use-this-package/system-proxy-and-pac:
+  en: 4c1a416276f1e69f
+  zh: 4b9c30f296c6babc
 /deepseek-ai-dsh-http-proxy/use-this-package/failures:
   en: 4248bc9a662680ed
   zh: 4150ade9f1aa9287
@@ -48,8 +51,8 @@
   en: 7f12ca92e7722f98
   zh: 97fa75de6a3f6a3f
 /deepseek-ai-dsh-http-proxy/known-limitations-and-deferred-work:
-  en: c19acf259afc1b59
-  zh: ae48892bc1a89233
+  en: 773f4b11e914d359
+  zh: 30355804f43a872b
 /deepseek-ai-dsh-http-proxy/known-limitations-and-deferred-work/dev-note:
   en: 8f915ac6f4fc1525
   zh: 29b06e0aae5a30ec

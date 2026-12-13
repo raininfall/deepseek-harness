@@ -21,13 +21,13 @@ This is the most common surprise, and it is not specific to DSH. There is no sin
 
 | Mechanism | Who follows it |
 |---|---|
-| The operating system's proxy settings | Safari, most native macOS apps, Chrome and Edge |
+| The operating system's proxy settings | Safari, most native macOS apps, Chrome and Edge; DSH on macOS when no proxy variable is set |
 | The `HTTP_PROXY` / `HTTPS_PROXY` environment variables | `curl`, `git`, `npm`, `pip`, and DSH |
 | TUN mode (a virtual network interface) | Everything, transparently |
 
 The "system proxy" switch in a proxy application such as Clash writes only the first one. Browsers pick it up; command-line tools never see it. That is why exporting the variables is a separate step, and why turning on TUN mode makes both work without any variables at all.
 
-DSH does not read the operating system's proxy settings. Export the variables, or use TUN mode.
+On macOS, DSH reads the operating system's static proxy and PAC when no proxy variable is set, so the switch alone is enough there; exported variables still take precedence, and `DSH_SYSTEM_PROXY=off` skips that layer. Windows system settings are still not read, so export the variables or use TUN mode there.
 
 ## Choose what stays direct
 

@@ -71,8 +71,8 @@ export interface ProxyPolicy {
   readonly httpsProxy?: string
   /** The bypass list, already merged with {@link LOOPBACK_NO_PROXY}. Empty when nothing is bypassed. */
   readonly noProxy: string
-  /** Which layer supplied the winning proxy URL; `env` when either field came from the environment. */
-  readonly source: 'env' | 'none'
+  /** Which layer supplied the winning proxy URL: the launch environment, the operating system, or neither. */
+  readonly source: 'env' | 'system' | 'none'
 }
 
 /** A policy that proxies nothing. Callers that have not installed a policy resolve URLs against this. */
@@ -197,17 +197,43 @@ function resolveScheme(own: ProxyCandidate, ...fallbacks: (string | undefined)[]
 }
 
 /**
- * Merge {@link LOOPBACK_NO_PROXY} into a bypass list, preserving the caller's entries and order.
- * A list of `*` already bypasses everything and is returned unchanged.
+ * Merge bypass lists, preserving the caller's entries and order, and append
+ * {@link LOOPBACK_NO_PROXY}. A list of `*` already bypasses everything and is returned unchanged.
  *
- * @param noProxy - the bypass list as the environment supplied it.
+ * @param lists - bypass lists in precedence order, any of which may be absent.
  * @returns the effective bypass list.
  */
-function withLoopback(noProxy: string | undefined): string {
-  const entries = (noProxy ?? '').split(/[,\s]+/).map(entry => entry.trim()).filter(entry => entry !== '')
+export function mergeBypassList(...lists: (string | undefined)[]): string {
+  const entries = lists
+    .flatMap(list => (list ?? '').split(/[,\s]+/))
+    .map(entry => entry.trim())
+    .filter(entry => entry !== '')
   if (entries.includes('*')) return '*'
   const present = new Set(entries.map(entry => entry.toLowerCase()))
-  return [...entries, ...LOOPBACK_NO_PROXY.filter(entry => !present.has(entry))].join(',')
+  return [...entries, ...LOOPBACK_NO_PROXY.filter(entry => !present.has(entry.toLowerCase()))].join(',')
+}
+
+/**
+ * Read the launch environment's bypass list in the same precedence order resolution uses.
+ *
+ * @param env - the launch environment snapshot.
+ * @returns the list as supplied, or `undefined` when neither casing carries one.
+ */
+export function noProxyFromEnvironment(env: EnvLookup): string | undefined {
+  return readEnv(env, 'no_proxy')?.value
+}
+
+/**
+ * Whether the launch environment names any proxy at all, including a value resolution will refuse.
+ * The operating system's settings are consulted only when it names none: a user who named a proxy
+ * has made the choice, and a refused value is what keeps that scheme direct.
+ *
+ * @param env - the launch environment snapshot.
+ * @returns true when a proxy name carries a non-blank value.
+ */
+export function hasProxyEnvironment(env: EnvLookup): boolean {
+  return [...POLICY_ENV_NAMES.httpProxy, ...POLICY_ENV_NAMES.httpsProxy, 'all_proxy', 'ALL_PROXY']
+    .some(name => (env.get(name)?.value.trim() ?? '') !== '')
 }
 
 /**
@@ -242,6 +268,51 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'
 /** The whole `127.0.0.0/8` block, not just its first address. */
 const LOOPBACK_IPV4 = new RegExp(`^127\\.${OCTET}\\.${OCTET}\\.${OCTET}$`)
 
+/** A complete IPv4 address, used before any CIDR arithmetic. */
+const IPV4_ADDRESS = new RegExp(`^${OCTET}\\.${OCTET}\\.${OCTET}\\.${OCTET}$`)
+
+/**
+ * Read one IPv4 address as an unsigned 32-bit integer.
+ *
+ * @param value - a dotted-quad address.
+ * @returns the address, or `undefined` when the value is not one.
+ */
+function ipv4ToUint32(value: string): number | undefined {
+  if (!IPV4_ADDRESS.test(value)) return undefined
+  const [a, b, c, d] = value.split('.').map(Number) as [number, number, number, number]
+  return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0
+}
+
+/**
+ * Whether an IPv4 CIDR entry covers a host. The base may omit trailing octets, matching how macOS
+ * writes entries such as `169.254/16`; an entry this function cannot read matches nothing rather
+ * than falling back to a broader match.
+ *
+ * IPv6 CIDR is deliberately unsupported: the documented bypass vocabulary is host names and IPv4
+ * ranges, and reading an IPv6 range as a host suffix would route the wrong traffic.
+ *
+ * @param entry - one bypass entry containing `/`.
+ * @param host - the request's unbracketed host.
+ * @returns true when the host is inside the range.
+ */
+function cidrMatches(entry: string, host: string): boolean {
+  const fields = entry.split('/')
+  if (fields.length !== 2) return false
+  const [baseValue, prefixValue] = fields as [string, string]
+  if (!/^\d{1,2}$/.test(prefixValue)) return false
+  const prefix = Number(prefixValue)
+  if (prefix > 32) return false
+  const baseParts = baseValue.split('.')
+  if (baseParts.length === 0 || baseParts.length > 4) return false
+  while (baseParts.length < 4) baseParts.push('0')
+  const base = ipv4ToUint32(baseParts.join('.'))
+  const address = ipv4ToUint32(host)
+  if (base === undefined || address === undefined) return false
+  if (prefix === 0) return true
+  const mask = (0xffffffff << (32 - prefix)) >>> 0
+  return ((address & mask) >>> 0) === ((base & mask) >>> 0)
+}
+
 /**
  * Whether a host names this machine.
  *
@@ -269,8 +340,8 @@ export function isLoopbackHost(hostname: string): boolean {
  * Decide whether a bypass list exempts one URL. An entry names a host and matches it together with
  * every subdomain under it — `example.com` also bypasses `api.example.com` — and a leading `.` or
  * `*.` is accepted as the same thing; an entry may carry a `:port`, and `*` bypasses everything.
- * CIDR notation is not matched —
- * an operating system's bypass list often carries `10.0.0.0/8`, which must be rewritten as suffixes.
+ * An IPv4 CIDR entry, including macOS's short spelling such as `169.254/16`, matches the addresses
+ * inside it; an IPv6 CIDR entry matches nothing.
  *
  * @param noProxy - the effective bypass list.
  * @param url - the request URL.
@@ -285,6 +356,10 @@ export function bypassesProxy(noProxy: string, url: URL): boolean {
     const entry = raw.trim().toLowerCase()
     if (entry === '') continue
     if (entry === '*') return true
+    if (entry.includes('/')) {
+      if (cidrMatches(entry, host)) return true
+      continue
+    }
     const split = splitHostPort(entry)
     if (split.port !== undefined && split.port !== port) continue
     const candidate = split.host.replace(/^\*?\./, '').replace(/\.$/, '')
@@ -318,7 +393,7 @@ export function resolveProxyPolicy(env: EnvLookup): ProxyResolution {
     policy: {
       ...httpProxy === undefined ? {} : { httpProxy },
       ...httpsProxy === undefined ? {} : { httpsProxy },
-      noProxy: withLoopback(readEnv(env, 'no_proxy')?.value),
+      noProxy: mergeBypassList(noProxyFromEnvironment(env)),
       source: 'env',
     },
     diagnostics,

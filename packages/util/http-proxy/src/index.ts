@@ -24,3 +24,5 @@ export {
   type DispatcherOptions,
   type ProxyRoute,
 } from './install.ts'
+
+export { ProxyError, type ProxyErrorCode } from './error.ts'

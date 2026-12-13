@@ -52,6 +52,10 @@ That gate cannot see inside an SDK, so each outbound call site carries an `egres
 
 Loopback is always bypassed — `localhost`, the whole `127.0.0.0/8` range, `::1`, `0.0.0.0`, and the IPv4-mapped spellings of those. The harness's own Web UI, Connection transport, and every local test server would otherwise route through the proxy and loop. The published bypass list names only the four literal entries an environment reader can match; `proxyForUrl` recognises the range itself, because a list entry cannot express one.
 
+### System proxy and PAC
+
+On macOS, when no proxy environment variable names a proxy and `DSH_SYSTEM_PROXY` is not `off`, the package reads the primary network service's proxy settings. A static proxy joins the policy exactly as an environment value would. A PAC URL is evaluated per request, and `FindProxyForURL` decides each URL, including a `DIRECT` result. A PAC that cannot be loaded is retried once after one second; a second failure reports its cause and installs the direct policy for the rest of the process. Setting `DSH_PROXY_PAC_REQUIRED=1` makes that second failure reject installation instead, so a launcher that cannot work without the proxy fails at startup and its supervisor restarts it. `DSH_SYSTEM_PROXY=off` skips the operating-system layer entirely, and Windows system settings are not read.
+
 ### Failures
 
 A proxy value the package cannot use — a SOCKS or PAC URL, an unparseable string, an unsupported scheme — is reported and skipped, and that scheme connects directly. The variable may have been exported for other tools, so it must not stop the agent from starting.
@@ -107,7 +111,7 @@ No direct invalidation: the package contributes no request tokens and never muta
 
 These limits define when the package is a poor fit. They are current package constraints.
 
-- **No SOCKS, PAC, or operating-system proxy detection** — only `http(s)://` proxy URLs from the environment. A macOS or Windows system-proxy setting is not read, so a user who only toggled it in a proxy application must still export the variables; a SOCKS URL is reported and that scheme stays direct rather than borrowing another scheme's proxy.
+- **No SOCKS, and operating-system detection only on macOS** — a SOCKS URL is reported and that scheme stays direct rather than borrowing another scheme's proxy. The operating-system layer reads macOS `scutil` settings; a Windows system proxy still requires the exported variables.
 - **No custom certificate authority** — a TLS-intercepting corporate proxy needs `NODE_EXTRA_CA_CERTS` set on the process before launch, which this package neither sets nor validates.
 - **A spawned child honors the policy only on a new enough runtime, and only when every value it inherits is one Node accepts** — it reads the published environment through Node's `NODE_USE_ENV_PROXY` (22.21+, 24+); a child launched with an older Node stays direct. A user whose environment also names a SOCKS or otherwise refused proxy leaves every child Node direct: the flag is withheld so the child can start at all. A child also matches bypass entries with Node's own `NO_PROXY` rules, which differ from this package's in their separators and IPv4-range support. Nothing in this process depends on a Node version: every in-process request reaches the global dispatcher.
 - **Telemetry is direct by design** — the OTLP exporter posts through `node:http`, which no global dispatcher reaches. Routing it would need either an `http.Agent` whose `proxyEnv` option post-dates the lowest supported Node, or the SDK's `fetch` transport, which has no compression while the shipped profile enables gzip. Telemetry is the one channel whose loss costs the user nothing, so it stays where it was; `DSH_TELEMETRY_MODE=DISABLED` turns it off.
