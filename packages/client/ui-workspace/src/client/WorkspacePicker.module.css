@@ -60,7 +60,7 @@
   font-size: 13px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   /* Standard single-line input radius from the shared scale. */
   border-radius: var(--dsw-radius-md);
   outline: none;
