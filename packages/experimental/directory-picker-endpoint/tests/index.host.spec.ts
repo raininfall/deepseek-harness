@@ -62,8 +62,9 @@ async function mount(
           if (request.op === FS_OP_RESOLVE) {
             // Resolve a configured root to its own canonical spelling; every other path uses the
             // fixture's resolve answer so a junction target can point anywhere.
-            if (rootPaths.includes(request.path)) {
-              return { ok: true, value: { target: target(request.path) } }
+            const requested = request.path
+            if (typeof requested === 'string' && rootPaths.includes(requested)) {
+              return { ok: true, value: { target: target(requested) } }
             }
             return answers.resolve
           }

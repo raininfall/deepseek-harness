@@ -52,7 +52,7 @@ helper 归部署方所有：部署方用 256 位 secret 启动 `listenEndpointSe
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `cwd` | 宿主机进程目录 | Windows 机器上的默认工作目录 |
+| `cwd` | 无——回退到宿主机进程目录，且该目录必须是 Windows 路径 | Windows 机器上的默认工作目录 |
 | `timeoutMs` | `120,000` | 默认前台超时，毫秒 |
 | `maxTimeoutMs` | `600,000` | 单次调用超时覆盖的上限 |
 | `maxOutputBytes` | `64,000` | 每流内存输出上限；溢出写入宿主机临时文件 |
