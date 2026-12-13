@@ -112,6 +112,22 @@ describe('endpoint deployment secret', () => {
     expect(Math.round(statSync(path).mtimeMs)).toBe(1_500_000_000_000)
   })
 
+  it('re-restricts an existing secret file instead of trusting its prior ACL', () => {
+    const directory = temporaryDirectory()
+    const path = join(directory, 'secret')
+    writeFileSync(path, 'ef'.repeat(32), { mode: 0o644 })
+    const calls: Array<{ readonly file: string; readonly args: readonly string[] }> = []
+    const runner: SecretAclRunner = (file, args) => { calls.push({ file, args }) }
+
+    const result = loadOrCreateSecret(path, { platform: 'win32', runner })
+
+    expect(result).toEqual({ secret: 'ef'.repeat(32), created: false })
+    expect(calls).toEqual([{
+      file: path,
+      args: ['/inheritance:r', '/grant:r', `${userInfo().username}:F`],
+    }])
+  })
+
   it('rejects malformed content and never echoes it', () => {
     const directory = temporaryDirectory()
     const path = join(directory, 'secret')

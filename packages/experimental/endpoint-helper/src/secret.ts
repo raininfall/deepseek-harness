@@ -90,7 +90,7 @@ export function defaultSecretPath(home?: string): string {
  *
  * An absent file is created with a parent directory mode of 0700, the secret plus a trailing
  * newline at file mode 0600, and the platform access-control restriction. A present file is read,
- * trimmed, and validated; it is never rewritten.
+ * trimmed, validated, and re-restricted; it is never rewritten.
  * @param path - secret file to read or create.
  * @param options - access-control runner and platform override for tests.
  * @returns the secret and whether this call generated the file.
@@ -99,7 +99,10 @@ export function defaultSecretPath(home?: string): string {
  */
 export function loadOrCreateSecret(path: string, options: EndpointSecretOptions = {}): LoadOrCreateSecretResult {
   const existing = readSecretFile(path)
-  if (existing !== undefined) return { secret: existing, created: false }
+  if (existing !== undefined) {
+    restrictSecretFileAcl(path, options)
+    return { secret: existing, created: false }
+  }
   const secret = randomBytes(SECRET_BYTES).toString('hex')
   try {
     mkdirSync(dirname(path), { recursive: true, mode: SECRET_DIRECTORY_MODE })
