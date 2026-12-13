@@ -37,7 +37,7 @@ kind: "package-reference"
 
 `get(session)` 读取记录的目录；`environment(session)` 读取最后一次 `workspace-root/change` 选定的工具环境，调用在宿主上运行时为 undefined。需要与 Agent 的工具调用读取同一批文件的消费方（例如项目指令与 skill 发现）由 `environment` 决定其检出目录。
 
-目录验证与发布通过 `working-directory/access` 委派，使正在删除某目录的所有者可以阻塞进入该目录的 `ensure` 与 `set`，直到其操作结束。监听器只为请求路径或当前路径上的操作等待，等待时遵守请求的 `signal`，其余情况立即调用 `next()`；拒绝会使本次访问失败并保持记录的目录不变，不做回退。已有子进程保留各自的目录。不属于宿主路径方言的目录属于 Agent 自身的执行世界，`ensure` 直接返回它，不做永远无法解析它的宿主文件系统探测。
+目录验证与发布通过 `working-directory/access` 委派，使正在删除某目录的所有者可以阻塞进入该目录的 `ensure` 与 `set`，直到其操作结束。监听器只为请求路径或当前路径上的操作等待，等待时遵守请求的 `signal`，其余情况立即调用 `next()`；拒绝会使本次访问失败并保持记录的目录不变，不做回退。已有子进程保留各自的目录。不属于宿主路径方言的目录属于 Agent 自身的执行世界，`ensure` 直接返回它，不做永远无法解析它的宿主文件系统探测。对这类目录的 `set` 同样直接返回它而不探测宿主，相对路径按该世界的分隔符解析。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

@@ -55,6 +55,17 @@ describe('Session working directories', () => {
     })])
   })
 
+  it.skipIf(process.platform === 'win32')('moves into another execution world without a host filesystem probe', async () => {
+    await using f = await fixture()
+    const resolve = vi.spyOn(f.ctx.fs, 'resolve')
+    const windows = 'C:\\projects\\_tmp_verify'
+    await expect(f.ctx.workingDirectory.set(f.agent, windows)).resolves.toBe(windows)
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(windows)
+    expect(await f.ctx.workingDirectory.ensure(f.agent)).toBe(windows)
+    await expect(f.ctx.workingDirectory.set(f.agent, 'sub')).resolves.toBe('C:\\projects\\_tmp_verify\\sub')
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
   it('restores directory state from the log', async () => {
     await using f = await fixture()
     const child = join(f.root, 'child')

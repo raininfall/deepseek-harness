@@ -3,9 +3,9 @@
  * @module @deepseek-ai/dsh-working-directory
  */
 
-import { isAbsolute } from 'node:path'
+import { isAbsolute, win32 } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
-import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { isAbsoluteWorkspacePath, isWindowsAbsolutePath } from '@deepseek-ai/dsh-util-workspace-path'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -18,6 +18,19 @@ import { WorkingDirectoryError } from './error.ts'
 
 export type * from './types.ts'
 export { WorkingDirectoryError, type WorkingDirectoryErrorCode } from './error.ts'
+
+/**
+ * Whether a directory is absolute in another execution world's Windows spelling on this Host.
+ *
+ * A Windows Host treats its own drive and UNC paths as host paths, so only a POSIX Host can see them
+ * as foreign; the Windows arm therefore never runs in the coverage lane.
+ * @param directory - candidate directory path.
+ * @returns true for a Windows absolute path on a non-Windows Host.
+ */
+function isWindowsWorldPath(directory: string): boolean {
+  /* v8 ignore next -- a Windows Host probes its own dialect through the provider. */
+  return process.platform !== 'win32' && isWindowsAbsolutePath(directory)
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -268,6 +281,10 @@ export class WorkingDirectoryService extends Service {
       'WORKING_DIRECTORY_NOT_FOUND',
     ),
   ): Promise<string> {
+    // A directory outside this host's path dialect belongs to the Agent's own execution world; that
+    // world's provider owns validation, so probing it through the host provider would reject it.
+    if (isWindowsWorldPath(path)) return path
+    if (isWindowsWorldPath(cwd)) return win32.resolve(cwd, path)
     const target = await this.ctx.fs.resolve(path, { cwd, signal })
     const info = await this.ctx.fs.stat(target, signal)
     signal.throwIfAborted()
