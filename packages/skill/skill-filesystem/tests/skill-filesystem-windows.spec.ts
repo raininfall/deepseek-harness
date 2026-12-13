@@ -79,8 +79,9 @@ class WindowsFileSystem extends FileSystem {
 
   override async readByteRange(target: FsTarget): Promise<Uint8Array> { return this.readBytes(target) }
 
-  override async *streamText(target: FsTarget): AsyncIterable<string> {
-    yield await this.readText(target)
+  override async streamText(target: FsTarget): Promise<AsyncIterable<string>> {
+    const content = await this.readText(target)
+    return (async function* () { yield content })()
   }
 
   override async listDir(target: FsTarget): Promise<FsDirEntry[]> {
@@ -112,7 +113,8 @@ async function setupWorld(
   await ctx.plugin(SkillRegistry)
   const world = ctx.isolate('fs')
   await world.plugin(WindowsFileSystem)
-  const fs = world.get('fs') as WindowsFileSystem
+  const fs = world.get('fs')
+  if (!(fs instanceof WindowsFileSystem)) throw new Error('expected the Windows fixture filesystem')
   seed(fs)
   await world.plugin(SkillFileSystem, config)
   return { ctx, fs }
@@ -135,7 +137,7 @@ describe('skills of a Windows execution world', () => {
 
     const listed = await ctx.skills.list({ cwd: 'C:\\work\\repo\\pkg' })
     expect(listed.map(skill => skill.name)).toEqual(['dsh-skill', 'project-skill'])
-    expect(listed.every(skill => skill.path.startsWith('C:\\work\\repo\\'))).toBe(true)
+    expect(listed.every(skill => skill.path?.startsWith('C:\\work\\repo\\') === true)).toBe(true)
 
     const loaded = await ctx.skills.get('project-skill', { cwd: 'C:\\work\\repo\\pkg' })
     expect(loaded).toMatchObject({

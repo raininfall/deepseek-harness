@@ -78,7 +78,7 @@ class WindowsDirectoryFileSystem extends FileSystem {
   override async readText(): Promise<string> { return '' }
   override async readBytes(): Promise<Uint8Array> { return new Uint8Array() }
   override async readByteRange(): Promise<Uint8Array> { return new Uint8Array() }
-  override async *streamText(): AsyncIterable<string> { yield '' }
+  override async streamText(): Promise<AsyncIterable<string>> { return (async function* () { yield '' })() }
   override async listDir(): Promise<FsDirEntry[]> { return [] }
   override async writeText(): Promise<never> { throw new Error('unused') }
   override async editText(): Promise<never> { throw new Error('unused') }

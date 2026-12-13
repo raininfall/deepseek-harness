@@ -88,11 +88,13 @@ class WindowsFileSystem extends FileSystem {
     return Buffer.from(this.entries.get(String(target.targetKey))?.content ?? '')
   }
 
-  override async *streamText(target: FsTarget): AsyncIterable<string> {
+  override async streamText(target: FsTarget): Promise<AsyncIterable<string>> {
     const content = this.entries.get(String(target.targetKey))?.content ?? ''
     const middle = Math.ceil(content.length / 2)
-    yield content.slice(0, middle)
-    yield content.slice(middle)
+    return (async function* () {
+      yield content.slice(0, middle)
+      yield content.slice(middle)
+    })()
   }
 
   override async listDir(target: FsTarget): Promise<FsDirEntry[]> {
@@ -151,7 +153,8 @@ async function setupWindowsSession(root: string, seed: (fs: WindowsFileSystem) =
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const world = ctx.isolate('fs')
   await world.plugin(WindowsFileSystem)
-  const fs = world.get('fs') as WindowsFileSystem
+  const fs = world.get('fs')
+  if (!(fs instanceof WindowsFileSystem)) throw new Error('expected the Windows fixture filesystem')
   seed(fs)
   await world.plugin(AgentInstructions, { maxBytes: 65536 })
   const harness = await mountAgentLoopTestHarness(ctx)
@@ -206,7 +209,8 @@ describe('Windows path arithmetic', () => {
   it('stops the project-root walk at a provider boundary instead of failing', async () => {
     const ctx = new Context()
     await ctx.plugin(DeniedRootFileSystem)
-    const fs = ctx.get('fs') as DeniedRootFileSystem
+    const fs = ctx.get('fs')
+    if (!(fs instanceof DeniedRootFileSystem)) throw new Error('expected the denied-root fixture filesystem')
     fs.seed('C:\\work\\repo', { type: 'directory' })
     expect(await findProjectRoot('C:\\work\\repo\\pkg', ['.git'], fs)).toBe('C:\\work\\repo\\pkg')
     await ctx.fiber.dispose()
@@ -215,7 +219,8 @@ describe('Windows path arithmetic', () => {
   it('still fails on a transient provider error while walking', async () => {
     const ctx = new Context()
     await ctx.plugin(FailingMarkerFileSystem)
-    const fs = ctx.get('fs') as FailingMarkerFileSystem
+    const fs = ctx.get('fs')
+    if (!(fs instanceof FailingMarkerFileSystem)) throw new Error('expected the failing-marker fixture filesystem')
     fs.seed('C:\\work\\repo', { type: 'directory' })
     await expect(findProjectRoot('C:\\work\\repo', ['.git'], fs)).rejects.toThrow('provider unavailable')
     await ctx.fiber.dispose()
@@ -224,7 +229,8 @@ describe('Windows path arithmetic', () => {
   it('walks up with Windows parents while looking for the project marker', async () => {
     const ctx = new Context()
     await ctx.plugin(WindowsFileSystem)
-    const fs = ctx.get('fs') as WindowsFileSystem
+    const fs = ctx.get('fs')
+    if (!(fs instanceof WindowsFileSystem)) throw new Error('expected the Windows fixture filesystem')
     seedCheckout(fs, 'C:\\work', {})
     expect(await findProjectRoot('C:\\work\\pkg', ['.git'], fs)).toBe('C:\\work')
     expect(await loadBaselineInstructions({ cwd: 'C:\\work\\pkg', maxBytes: 65536 }, fs)).toBeUndefined()

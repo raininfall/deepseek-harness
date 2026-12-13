@@ -24,7 +24,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import OfficeKit, { OfficeKitError, type OfficeKitErrorCode, type OfficeImagesRequest, type OfficeImagesResult, type OfficeKitSource } from '@deepseek-ai/dsh-office-kit'
+import OfficeKit, { OfficeKitError, type OfficeFileBytes, type OfficeKitErrorCode, type OfficeImagesRequest, type OfficeImagesResult, type OfficeKitSource } from '@deepseek-ai/dsh-office-kit'
 import { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session-store'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
@@ -116,10 +116,10 @@ function fakeOfficeKit() {
     recalculate: vi.fn(async (
       request: { source: OfficeKitSource; output: { name: string } }, _signal?: AbortSignal,
     ) => fileResult(request)),
-    convertBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal) => ({
+    convertBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal): Promise<OfficeFileBytes> => ({
       data: await readSource(request.source), missingFonts: [],
     })),
-    recalculateBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal) => ({
+    recalculateBytes: vi.fn(async (request: { source: OfficeKitSource }, _signal?: AbortSignal): Promise<OfficeFileBytes> => ({
       data: await readSource(request.source), missingFonts: [],
     })),
   }
