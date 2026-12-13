@@ -542,7 +542,7 @@ interface ToolArgsMap {
     /** Optional positive safe-integer limit on automatic continuation rounds. */
     max_goal_rounds?: number;
   } & Record<string, JsonValue>;
-  /** Convert a document to another format. Return a temporary file to copy to its destination with the shell. */
+  /** Convert a document to another format. Pass output to write the result in the workspace; otherwise return a temporary host file to copy with the shell. */
   document_convert: {
     /** Path to doc, docx, odt, xls, xlsx, ods, ppt, pptx, or odp; not modified. */
     input: string;
@@ -550,13 +550,17 @@ interface ToolArgsMap {
     format: "pdf" | "docx" | "odt" | "txt" | "xlsx" | "ods" | "csv" | "pptx" | "odp";
     /** Exact worksheet name for CSV only; required when the workbook has several sheets. */
     sheet?: string;
+    /** Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file. */
+    output?: string;
   } & Record<string, JsonValue>;
-  /** Recalculate spreadsheet formulas. Return a temporary workbook to copy to its destination with the shell. */
+  /** Recalculate spreadsheet formulas. Pass output to write the result in the workspace; otherwise return a temporary host workbook to copy with the shell. */
   document_recalculate: {
     /** Path to an xls, xlsx, or ods workbook; not modified. */
     input: string;
     /** Output workbook format. */
     format: "xlsx" | "ods";
+    /** Destination path, relative to the session directory or absolute; required when the workspace is on a remote host. Overwrites an existing file. */
+    output?: string;
   } & Record<string, JsonValue>;
   /** Render document pages, slides, or worksheet areas as images you can view. */
   document_render: {
@@ -797,8 +801,10 @@ interface ToolOutputMap {
     operation: "convert";
     /** Canonical absolute input path. */
     path: string;
-    /** Absolute path of the temporary output file. */
+    /** Absolute path of the written output file. */
     file: string;
+    /** Whether the file is a temporary output-store file rather than a requested destination. */
+    temporary?: boolean;
     format: "pdf" | "docx" | "odt" | "txt" | "xlsx" | "ods" | "csv" | "pptx" | "odp";
     bytes: number;
     /** Page count the converter reports for the output. */
@@ -809,8 +815,10 @@ interface ToolOutputMap {
     operation: "recalculate";
     /** Canonical absolute input path. */
     path: string;
-    /** Absolute path of the temporary output file. */
+    /** Absolute path of the written output file. */
     file: string;
+    /** Whether the file is a temporary output-store file rather than a requested destination. */
+    temporary?: boolean;
     format: "xlsx" | "ods";
     bytes: number;
     /** Page count the converter reports for the output. */
