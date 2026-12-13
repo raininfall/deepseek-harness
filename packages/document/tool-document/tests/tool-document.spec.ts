@@ -816,13 +816,14 @@ describe('arguments and paths', () => {
       expect.any(Uint8Array), undefined, expect.any(AbortSignal), policy)
   })
 
-  it('leaves the policy to the provider when no policy service is mounted', async () => {
+  it('refuses to write when a confining filesystem has no policy service mounted', async () => {
     const { ctx } = await setup()
     vi.spyOn(ctx.fs, 'sandboxMode', 'get').mockReturnValue('workspace-write')
     const writeBytes = vi.spyOn(ctx.fs, 'writeBytes')
-    expect((await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'unconfined.pdf' })).isError)
-      .toBe(false)
-    expect(writeBytes.mock.calls[0]![4]).toBeUndefined()
+    const result = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf', output: 'unconfined.pdf' })
+    expect(result.isError).toBe(true)
+    expect(errorInfo(result)).toEqual(officeToolError('OFFICE_UNAVAILABLE'))
+    expect(writeBytes).not.toHaveBeenCalled()
   })
 
   it('writes recalculated bytes with the converter facts at the requested path', async () => {

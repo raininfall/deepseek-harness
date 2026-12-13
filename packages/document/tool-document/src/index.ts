@@ -504,10 +504,14 @@ async function writeOutput<Operation extends 'convert' | 'recalculate'>(
         source,
       }, signal)
   } catch (error) { throw officeFailure(operation, target.displayPath, error) }
-  // A confining provider resolves the policy here; a Session in Full access must not be narrowed to the deployment mode.
-  const sandboxPolicy = ctx.fs.sandboxMode === undefined
-    ? undefined
-    : ctx.get('sandboxPolicy')?.resolve({ session: agent.session })
+  // A confining provider resolves the policy here; a Session in Full access must not be narrowed to
+  // the deployment mode, so a missing policy service is a misconfiguration, not a reason to drop the
+  // guard silently.
+  const policy = ctx.fs.sandboxMode === undefined ? undefined : ctx.get('sandboxPolicy')
+  if (ctx.fs.sandboxMode !== undefined && policy === undefined) {
+    throw new OfficeToolError('the mounted filesystem confines but ctx.sandboxPolicy is missing', 'OFFICE_UNAVAILABLE')
+  }
+  const sandboxPolicy = policy?.resolve({ session: agent.session })
   await ctx.fs.writeBytes(destination, produced.data, undefined, signal, sandboxPolicy)
   return {
     operation, path: ctx.fs.processPath(target),
