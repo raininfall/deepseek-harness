@@ -148,11 +148,17 @@ export function encodeFrame(frame: EndpointFrame): Buffer {
  * Incremental decoder for one connection's byte stream.
  *
  * Push the bytes each read delivers; the decoder returns every frame that became whole and keeps
- * the remainder. A rejected chunk spends the decoder: the connection must be closed, because the
- * byte offset of the rejected frame is unrecoverable.
+ * the remainder in one growable buffer, so a body delivered in many small reads costs linear
+ * copying instead of one full re-copy per read. A rejected chunk spends the decoder: the
+ * connection must be closed, because the byte offset of the rejected frame is unrecoverable.
  */
 export class EndpointFrameDecoder {
-  private buffered: Buffer = Buffer.alloc(0)
+  /** Buffer holding the unread bytes between {@link start} and {@link end}. */
+  private buffer: Buffer = Buffer.alloc(0)
+  /** Offset of the first unread byte in {@link buffer}. */
+  private start = 0
+  /** Offset of the first free byte in {@link buffer}. */
+  private end = 0
   private spent: boolean = false
 
   /**
@@ -163,7 +169,9 @@ export class EndpointFrameDecoder {
    */
   push(chunk: Buffer): EndpointFrame[] {
     if (this.spent) throw new EndpointProtocolError('frame decoder was already spent by a rejected frame', 'FRAME_DECODER_SPENT')
-    this.buffered = this.buffered.length === 0 ? chunk : Buffer.concat([this.buffered, chunk])
+    this.reserve(chunk.length)
+    chunk.copy(this.buffer, this.end)
+    this.end += chunk.length
     try {
       return this.drain()
     } catch (error) {
@@ -175,18 +183,39 @@ export class EndpointFrameDecoder {
   private drain(): EndpointFrame[] {
     const frames: EndpointFrame[] = []
     for (;;) {
-      if (this.buffered.length < FRAME_HEADER_BYTES) return frames
-      const type = decodeFrameType(this.buffered.readUInt8(0))
-      const bodyLength = this.buffered.readUInt32BE(1)
+      if (this.end - this.start < FRAME_HEADER_BYTES) return frames
+      const type = decodeFrameType(this.buffer.readUInt8(this.start))
+      const bodyLength = this.buffer.readUInt32BE(this.start + 1)
       const limit = maxBodyBytes(type)
       if (bodyLength > limit) {
         throw new EndpointProtocolError(`${type} frame body is ${bodyLength} bytes, over the ${limit}-byte limit`, 'FRAME_LENGTH')
       }
-      const end = FRAME_HEADER_BYTES + bodyLength
-      if (this.buffered.length < end) return frames
-      frames.push(decodeBody(type, this.buffered.subarray(FRAME_HEADER_BYTES, end)))
-      this.buffered = this.buffered.subarray(end)
+      const bodyStart = this.start + FRAME_HEADER_BYTES
+      const frameEnd = bodyStart + bodyLength
+      if (frameEnd > this.end) return frames
+      frames.push(decodeBody(type, this.buffer.subarray(bodyStart, frameEnd)))
+      this.start = frameEnd
     }
+  }
+
+  /**
+   * Make room for `extra` more bytes after {@link end}, moving the unread bytes to the front or
+   * growing by doubling so repeated small reads stay linear.
+   * @param extra - bytes the caller is about to append.
+   */
+  private reserve(extra: number): void {
+    if (this.buffer.length - this.end >= extra) return
+    const unread = this.end - this.start
+    const needed = unread + extra
+    if (needed <= this.buffer.length) {
+      this.buffer.copy(this.buffer, 0, this.start, this.end)
+    } else {
+      const grown = Buffer.alloc(Math.max(needed, this.buffer.length * 2))
+      this.buffer.copy(grown, 0, this.start, this.end)
+      this.buffer = grown
+    }
+    this.start = 0
+    this.end = unread
   }
 }
 

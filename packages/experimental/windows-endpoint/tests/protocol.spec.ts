@@ -103,6 +103,18 @@ describe('endpoint frame codec', () => {
     expect(decoded).toEqual(frames)
   })
 
+  it('reassembles a body larger than its buffer from uneven reads', () => {
+    const payload = 'y'.repeat(64 * 1024)
+    const frame: EndpointFrame = { type: 'request', payload }
+    const wire = encodeFrame(frame)
+    const decoder = new EndpointFrameDecoder()
+    const decoded: EndpointFrame[] = []
+    for (let offset = 0; offset < wire.length; offset += 1_000) {
+      decoded.push(...decoder.push(wire.subarray(offset, offset + 1_000)))
+    }
+    expect(decoded).toEqual([frame])
+  })
+
   it('decodes every frame a chunk completes and holds the rest', () => {
     const first: EndpointFrame = { type: 'response', payload: { ok: true } }
     const second: EndpointFrame = { type: 'request', payload: 'second' }
