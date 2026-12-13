@@ -159,6 +159,14 @@ function isMissingProviderPathError(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'FS_NOT_FOUND'
 }
 
+/**
+ * A provider that fences its targets to configured roots denies every path above them. No ancestor of a
+ * denied directory can be the project root, so discovery stops the walk instead of failing the session.
+ */
+function isDeniedProviderPathError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'FS_SANDBOX_DENIED'
+}
+
 async function nodeStatFile(path: string, signal?: AbortSignal): Promise<StatFileProbe> {
   try {
     signal?.throwIfAborted()
@@ -248,7 +256,13 @@ export async function findProjectRoot(
   let current = paths.resolve(cwd)
   for (;;) {
     for (const marker of markers) {
-      if (await existsAsMarker(paths.join(current, marker), fileSystem, signal)) return current
+      try {
+        if (await existsAsMarker(paths.join(current, marker), fileSystem, signal)) return current
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (isDeniedProviderPathError(error)) return paths.resolve(cwd)
+        throw error
+      }
     }
     const parent = paths.dirname(current)
     if (parent === current) return paths.resolve(cwd)

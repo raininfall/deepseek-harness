@@ -117,6 +117,24 @@ class WindowsFileSystem extends FileSystem {
   }
 }
 
+/** A provider that fences its targets to one Windows root, as the endpoint's allowed roots do. */
+class DeniedRootFileSystem extends WindowsFileSystem {
+  override async resolve(path: string): Promise<FsTarget> {
+    if (!path.startsWith('C:\\work\\repo')) {
+      throw Object.assign(new Error(`denied: ${path}`), { code: 'FS_SANDBOX_DENIED' })
+    }
+    return super.resolve(path)
+  }
+}
+
+/** A provider whose marker probe fails transiently above the checkout. */
+class FailingMarkerFileSystem extends WindowsFileSystem {
+  override async resolve(path: string): Promise<FsTarget> {
+    if (path === 'C:\\work\\.git') throw new Error('provider unavailable')
+    return super.resolve(path)
+  }
+}
+
 /** Normalize a Windows absolute path; keep any other spelling so Host paths stay foreign. */
 function windowsKey(path: string): string {
   return /^(?:[A-Za-z]:[/\\]|\\\\)/u.test(path) ? path.replaceAll('/', '\\') : path
@@ -183,6 +201,24 @@ describe('Windows path arithmetic', () => {
 
   it('renders a Windows project-relative display path', () => {
     expect(relativeDisplay('C:\\work', 'C:\\work\\pkg\\AGENTS.md')).toBe('pkg\\AGENTS.md')
+  })
+
+  it('stops the project-root walk at a provider boundary instead of failing', async () => {
+    const ctx = new Context()
+    await ctx.plugin(DeniedRootFileSystem)
+    const fs = ctx.get('fs') as DeniedRootFileSystem
+    fs.seed('C:\\work\\repo', { type: 'directory' })
+    expect(await findProjectRoot('C:\\work\\repo\\pkg', ['.git'], fs)).toBe('C:\\work\\repo\\pkg')
+    await ctx.fiber.dispose()
+  })
+
+  it('still fails on a transient provider error while walking', async () => {
+    const ctx = new Context()
+    await ctx.plugin(FailingMarkerFileSystem)
+    const fs = ctx.get('fs') as FailingMarkerFileSystem
+    fs.seed('C:\\work\\repo', { type: 'directory' })
+    await expect(findProjectRoot('C:\\work\\repo', ['.git'], fs)).rejects.toThrow('provider unavailable')
+    await ctx.fiber.dispose()
   })
 
   it('walks up with Windows parents while looking for the project marker', async () => {
