@@ -192,7 +192,7 @@ helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条
 
 ### 验收
 
-`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。运行 `pnpm exec tsx scripts/verify-windows-endpoint.ts --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS` 或 `FAIL`，最后打印 `SUMMARY <passed>/<total> scenarios passed`。
+`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，经目录浏览器 browse 后端新建一个目录，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。运行 `pnpm exec tsx scripts/verify-windows-endpoint.ts --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS` 或 `FAIL`，最后打印 `SUMMARY <passed>/<total> scenarios passed`。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
