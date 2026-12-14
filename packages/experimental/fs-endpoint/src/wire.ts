@@ -59,6 +59,9 @@ export const FS_OP_DELETE = 'fs.delete'
 /** Wire `op` of a source-to-destination move. */
 export const FS_OP_MOVE = 'fs.move'
 
+/** Wire `op` of one directory creation. */
+export const FS_OP_MKDIR = 'fs.mkdir'
+
 /** Every wire `op` this family owns. */
 export const FS_OPS: ReadonlySet<string> = new Set([
   FS_OP_RESOLVE,
@@ -77,6 +80,7 @@ export const FS_OPS: ReadonlySet<string> = new Set([
   FS_OP_PATCH,
   FS_OP_DELETE,
   FS_OP_MOVE,
+  FS_OP_MKDIR,
 ])
 
 /** Largest text a whole-file read, edit, patch, or write carries, in UTF-8 bytes. */
@@ -297,6 +301,13 @@ const moveRequestSchema = z.object({
   }).strict(),
 }).strict()
 
+/** Create one directory at a resolved target. */
+const mkdirRequestSchema = z.object({
+  id: z.number().int().positive(),
+  op: z.literal(FS_OP_MKDIR),
+  target: wireTargetSchema,
+}).strict()
+
 /** Every request this family carries. */
 const requestSchema = z.discriminatedUnion('op', [
   resolveRequestSchema,
@@ -315,6 +326,7 @@ const requestSchema = z.discriminatedUnion('op', [
   patchRequestSchema,
   deleteRequestSchema,
   moveRequestSchema,
+  mkdirRequestSchema,
 ])
 
 /** Every request this family carries. */
@@ -392,6 +404,9 @@ export const moveResponseSchema = z.discriminatedUnion('sourceDeleted', [
     sourceFailure: z.object({ code: z.string(), message: z.string() }).strict(),
   }).strict(),
 ])
+
+/** The answer to a directory creation; the created target is the one the request carried. */
+export const mkdirResponseSchema = z.object({}).strict()
 
 /**
  * Encode one byte payload as base64 text.

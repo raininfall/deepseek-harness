@@ -1286,12 +1286,12 @@ export interface Config {
 ## `@deepseek-ai/dsh-directory-picker-endpoint`
 
 - `inject`: `endpoint`
-- `source`: [`packages/experimental/directory-picker-endpoint/src/index.ts:39`](../packages/experimental/directory-picker-endpoint/src/index.ts)
+- `source`: [`packages/experimental/directory-picker-endpoint/src/index.ts:41`](../packages/experimental/directory-picker-endpoint/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration. */
 export interface Config {
-  /** Fully qualified Windows directories served over the endpoint; every listed remote path must stay under one. */
+  /** Fully qualified Windows directories served over the endpoint; every listed or created remote target must stay under one. */
   readonly remoteRoots: string[]
   /** Complete-result bound of one listing level, applied to remote and local listings alike. */
   readonly maxEntries: number
@@ -3892,7 +3892,7 @@ export type LaunchConfig = {
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
 export interface Config {
-  /** Default working directory on the Windows machine (default: the harness process directory). */
+  /** Default working directory on the Windows machine; the host-process-directory fallback must be a Windows path. */
   cwd: Volatile<string | undefined>
   /** Default foreground timeout in milliseconds. */
   timeoutMs: Volatile<number>

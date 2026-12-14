@@ -42,6 +42,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/cordis-plugin-include": "workspace:~",
+    "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-endpoint": "workspace:*",
     "@deepseek-ai/dsh-fs-endpoint": "workspace:*",
     "@deepseek-ai/dsh-host-directory-picker": "workspace:*",

@@ -52,7 +52,7 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 `ctx.endpoint` 服务拥有这条唯一的认证通道。PowerShell executor、文件系统 provider 与 subprocess provider 共享它，而不是各自开一条；通道结束会为后续工作重新打开。
 
-扩展在同一条通道上承载其余请求族，经 helper 的 extension 点分派。`fs.resolve`、`fs.lstat`、`fs.stat`、`fs.list`、`fs.readText`、`fs.readBytes`、`fs.readRange`、`fs.streamOpen`/`fs.streamNext`/`fs.streamClose`、`fs.write`、`fs.writeBytes`、`fs.edit`、`fs.patch`、`fs.delete` 与 `fs.move` 是其中之一；文本与字节负载以 base64 传输，整文本读取按 chunk 拉取。helper 运行仓库的本地文件系统 provider，因此发布、版本守卫与文本规则与本地运行一致。部署方声明 allowed roots；provider 在拥有文件的机器上解析规范 target，并在每个操作前后以 `FS_SANDBOX_DENIED` 拒绝所有 root 之外的 target。
+扩展在同一条通道上承载其余请求族，经 helper 的 extension 点分派。`fs.resolve`、`fs.lstat`、`fs.stat`、`fs.list`、`fs.readText`、`fs.readBytes`、`fs.readRange`、`fs.streamOpen`/`fs.streamNext`/`fs.streamClose`、`fs.write`、`fs.writeBytes`、`fs.edit`、`fs.patch`、`fs.delete`、`fs.move` 与 `fs.mkdir` 是其中之一；文本与字节负载以 base64 传输，整文本读取按 chunk 拉取。helper 运行仓库的本地文件系统 provider，因此发布、版本守卫与文本规则与本地运行一致；`fs.mkdir` 是例外，它用 `node:fs/promises.mkdir` 在目录浏览器 provider 已授权的 target 上按每个请求创建一个目录，非递归，target 已存在时报告 `FS_ALREADY_EXISTS`。部署方声明 allowed roots；对于 `ctx.fs` 操作，`dsh-fs-endpoint` 在拥有文件的机器上解析规范 target，并在每个操作前后以 `FS_SANDBOX_DENIED` 拒绝所有 root 之外的 target。目录浏览器 provider 在发送 `fs.mkdir` 之前按同一组 root 授权，并把 root 之外的 target 报告为 `directory-create-failed`。
 
 第二个族服务进程 seam 的其余事实：`subprocess.resolve-executable` 用 helper 的 `PATH` 与 `PATHEXT` 解析裸名字，并把绝对路径校验为可执行文件；`subprocess.environment` 回报该执行世界的平台与默认 shell。[`dsh-subprocess-endpoint`](../../../../packages/experimental/subprocess-endpoint/README.zh.md) 经它们为批处理进程提供 `ctx.subprocess`，于是通过 seam spawn 的消费者就在它所读的文件旁边运行。[`dsh-tool-fs-search`](../../../../packages/fs/tool-fs-search/README.zh.md) 通过其 `ripgrepPath` 配置触达 helper 旁边安装的 ripgrep：helper 把该包加入 spawn 进程的 `PATH`，因此 `rg` 可以解析，绝对路径仍可覆盖它。
 
@@ -105,6 +105,8 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 [`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.0）上 12/12 通过：列目录、读、写、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。证据在 `build/live-evidence/windows-endpoint-helper/`。
 
 单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
+
+`fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建；部署了支持 `fs.mkdir` 的 helper 后，Windows 验收驱动会增加新建场景。
 
 `dsh-endpoint-helper --install-service` 在 N403060 上从路径含空格的部署目录中免提权完成注册：action 行给 helper 入口与 secret 路径都加了引号，触发器的首次启动在 18:33:43 把 helper 拉起到 `3082`，一秒后被结束的 helper 在下一次重复（18:38:39，实测 18:38:46，新的进程号）重新监听，`--uninstall-service` 删除该任务。同一台机器拒绝给该账户登录触发器的任务，并且在失败重启策略下从不重试失败的 action，因此任务使用重复触发器且不携带重启策略。
 

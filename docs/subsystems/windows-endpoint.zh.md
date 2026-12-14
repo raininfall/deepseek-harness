@@ -16,7 +16,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 进程原语是 `spawn`、`read-stream` 与 `kill`。`spawn` 接收一条引号由 host 负责的完整命令行；helper 按 `CommandLineToArgvW` 规则切分，并把可执行文件放进 kill-on-close 的 Job Object。它的环境条目覆盖 helper 自身环境，值为 `null` 的条目会移除继承来的名字，使调用方能丢掉一项。输出是拉取而非推送：每条流有自己的有界 reader，因此写 stderr 的进程不会阻塞等待 stdout 的 host，停止拉取的 host 会阻塞进程而不是让 helper 内存增长。已结算的进程以 exit 帧到达，绝不作为 response error。标准输入在 spawn 时写入一次即关闭；请求不带标准输入时该描述符保持缺失而不是给一条空管道，因此会把标准输入当作数据源读取的命令找不到输入；既没有运行时写入原语，也没有终端原语。
 
-扩展在进程原语之外承载其他请求族。[`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.zh.md) 拥有 `fs.*` 族：解析、元数据、列目录、文本与字节读取、文本流、写入、编辑、补丁、删除与移动。[`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.zh.md) 拥有 `subprocess.*` 族：在 helper 的 `PATH` 中查找可执行文件，以及该执行世界的平台与默认 shell。
+扩展在进程原语之外承载其他请求族。[`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.zh.md) 拥有 `fs.*` 族：解析、元数据、列目录、文本与字节读取、文本流、写入、编辑、补丁、删除、移动与新建目录。[`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.zh.md) 拥有 `subprocess.*` 族：在 helper 的 `PATH` 中查找可执行文件，以及该执行世界的平台与默认 shell。
 
 ## 共享连接与 provider
 
@@ -116,7 +116,7 @@ preset 的其他行——persona、上下文、目标，以及不打开文件或
         remoteRoots: ['C:\\projects']
 ```
 
-`kind: browse` 会在本应解析为原生选择器的宿主上固定应用内浏览器；该 provider 还需要一个宿主级端点连接，与 preset 的连接指向同一对端。远端新建子目录会被拒绝，因为文件系统族没有建目录操作；浏览器会报告该类型化失败。
+`kind: browse` 会在本应解析为原生选择器的宿主上固定应用内浏览器；该 provider 还需要一个宿主级端点连接，与 preset 的连接指向同一对端。远端新建子目录经同一文件系统族解析子项，拒绝落在所有已配置 root 之外的 target，并以非递归方式创建一个目录；子项已存在时报告 `directory-exists`。
 
 ## 文件系统身份与 allowed roots
 

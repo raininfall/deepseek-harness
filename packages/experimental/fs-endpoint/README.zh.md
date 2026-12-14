@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 workspace 位于宿主机可达的 Windows 机器上、且模型可见的文件工具应当操作该机器的文件时挂载本 provider。它注册为 `ctx.fs`，因此 `dsh-tool-fs`、`dsh-tool-fs-search` 以及所有进程内的 seam 消费者都原样工作。
+当 workspace 位于宿主机可达的 Windows 机器上、且模型可见的文件工具应当操作该机器的文件时挂载本 provider。它注册为 `ctx.fs`，因此 `dsh-tool-fs`、`dsh-tool-fs-search` 以及所有进程内的 seam 消费者都原样工作。请求族还承载一项目录创建操作 `fs.mkdir`，供[应用内目录浏览器](../directory-picker-endpoint/README.zh.md)使用；`ctx.fs` 服务本身不提供创建方法。
 
 ### 何时选择它
 
@@ -96,7 +96,7 @@ listenEndpointServer({
 
 ### 主流程
 
-`resolve()` 把路径与工作目录发给 helper，取得规范 target 并授权它。其余每个操作都会再次检查 target key，并在共享会话上发送请求。文本流打开一个远端迭代器，拉取 chunk 直到 `done`，并在 `finally` 中关闭；provider 销毁时会关闭仍然打开的任何流。
+`resolve()` 把路径与工作目录发给 helper，取得规范 target 并授权它。其余每个操作都会再次检查 target key，并在共享会话上发送请求。文本流打开一个远端迭代器，拉取 chunk 直到 `done`，并在 `finally` 中关闭；provider 销毁时会关闭仍然打开的任何流。请求族还承载 `fs.mkdir`：调用方解析并授权子 target，helper 以非递归方式创建一个目录。target 已存在时报告 `FS_ALREADY_EXISTS`，父目录缺失时报告 `FS_NOT_FOUND`，权限失败报告 `FS_PERMISSION_DENIED`，其他失败报告 `FS_IO_ERROR`。
 
 ### 不变量与归属
 

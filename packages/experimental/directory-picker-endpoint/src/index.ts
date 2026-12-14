@@ -5,13 +5,15 @@
  * A deployment that runs sessions in a Windows workspace also needs the in-app directory browser
  * to reach that machine: the operator adds a workspace by browsing, and a host-only browser would
  * never show the remote directories. This provider answers the same `browse` capability for both
- * worlds — paths under a configured remote root are listed through the endpoint's filesystem family
- * on the shared connection, and every other path is listed on this host by the built-in browse
- * primitives. One provider serves the whole service: the seam mounts one `ctx.directoryPicker`.
+ * worlds — paths under a configured remote root are listed and created through the endpoint's
+ * filesystem family on the shared connection, and every other path is served on this host by the
+ * built-in browse primitives. One provider serves the whole service: the seam mounts one
+ * `ctx.directoryPicker`.
  *
- * The endpoint filesystem family has no create-directory operation, so child creation under a
- * remote root is refused with the seam's typed failure; the browser's new-folder affordance reports
- * it as an operator-visible error.
+ * Remote creation follows the built-in backend's rules: the parent is the directory the browser
+ * shows, the child is one path segment, and an existing child is reported as `directory-exists`.
+ * The created target is resolved on the machine that owns the files and must stay under a
+ * configured root, so a junction cannot redirect creation outside the roots.
  * @module @deepseek-ai/dsh-directory-picker-endpoint
  */
 
@@ -25,11 +27,11 @@ import type {
   DirectoryEntry, DirectoryListing, DirectoryPickerCapability,
 } from '@deepseek-ai/dsh-host-directory-picker'
 import {
-  createLocalDirectory, fullyQualified, listLocalDirectory,
+  createLocalDirectory, fullyQualified, isSinglePathSegment, listLocalDirectory,
 } from '@deepseek-ai/dsh-host-directory-picker-browse'
 import type {} from '@deepseek-ai/dsh-endpoint'
 import {
-  FS_OP_LIST, FS_OP_RESOLVE, listResponseSchema, resolveResponseSchema,
+  FS_OP_LIST, FS_OP_MKDIR, FS_OP_RESOLVE, listResponseSchema, mkdirResponseSchema, resolveResponseSchema,
 } from '@deepseek-ai/dsh-fs-endpoint/wire'
 import type {
   EndpointCallAnswer, EndpointCallRequest, EndpointSessionApi,
@@ -37,7 +39,7 @@ import type {
 
 /** Validated plugin configuration. */
 export interface Config {
-  /** Fully qualified Windows directories served over the endpoint; every listed remote path must stay under one. */
+  /** Fully qualified Windows directories served over the endpoint; every listed or created remote target must stay under one. */
   readonly remoteRoots: string[]
   /** Complete-result bound of one listing level, applied to remote and local listings alike. */
   readonly maxEntries: number
@@ -69,6 +71,33 @@ function underRemoteRoot(path: string, roots: readonly string[]): boolean {
  */
 function isRemotePath(path: string, roots: readonly string[]): boolean {
   return fullyQualified(path, 'win32') && underRemoteRoot(path, roots)
+}
+
+/** How one request's connection and send failures are reported to the browse seam. */
+interface CallFailure {
+  /** Seam code every failure this request can raise carries. */
+  readonly code: 'directory-unreadable' | 'directory-create-failed'
+  /** Path named by the failure. */
+  readonly path: string
+  /** Message for a failure before the request was sent, built from the cause. */
+  readonly message: (cause: string) => string
+  /** Message for a send failure whose effect may already have been applied; defaults to `message`. */
+  readonly afterSend?: (cause: string) => string
+}
+
+/** Failure wording of one listing request. */
+function listFailure(path: string): CallFailure {
+  return { code: 'directory-unreadable', path, message: cause => `cannot list '${path}': ${cause}` }
+}
+
+/** Failure wording of one remote-root resolution. */
+function readFailure(path: string): CallFailure {
+  return { code: 'directory-unreadable', path, message: cause => `cannot read '${path}': ${cause}` }
+}
+
+/** Failure wording of one creation request before its answer; the send site adds the unconfirmed form. */
+function createFailure(path: string): CallFailure {
+  return { code: 'directory-create-failed', path, message: cause => `cannot create '${path}': ${cause}` }
 }
 
 /**
@@ -146,14 +175,73 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
   }
 
   private async createDirectory(path: string, name: string): Promise<string> {
-    if (isRemotePath(path, this.roots)) {
+    if (!isRemotePath(path, this.roots)) return await createLocalDirectory(path, name)
+    return await this.createRemoteDirectory(path, name)
+  }
+
+  /**
+   * Create one directory under a remote parent.
+   * @param path - fully qualified existing parent inside a configured root.
+   * @param name - single path segment, validated by the same rules as local creation.
+   * @returns the created directory's canonical display path.
+   * @throws {DirectoryPickerError} `directory-exists` when the child already exists, and
+   *   `directory-create-failed` for an invalid name, an unresolvable root, a target outside every
+   *   root, or a failed remote creation.
+   */
+  private async createRemoteDirectory(path: string, name: string): Promise<string> {
+    if (!isSinglePathSegment(name)) {
       throw new DirectoryPickerError(
         'directory-create-failed',
         win32.join(path, name),
-        `cannot create a directory under '${path}': the endpoint filesystem family has no create-directory operation`,
+        `"${name}" is not a single path segment`,
       )
     }
-    return await createLocalDirectory(path, name)
+    const requested = win32.join(path, name)
+    const resolved = await this.call({ op: FS_OP_RESOLVE, path: requested }, createFailure(requested))
+    if (!resolved.ok) {
+      throw new DirectoryPickerError(
+        'directory-create-failed',
+        requested,
+        `cannot create "${requested}": ${resolved.message}`,
+      )
+    }
+    const target = resolveResponseSchema.parse(resolved.value).target
+    let roots: readonly string[]
+    try {
+      roots = await this.canonicalRoots()
+    } catch (error: unknown) {
+      throw new DirectoryPickerError(
+        'directory-create-failed',
+        target.displayPath,
+        `cannot create '${target.displayPath}': ${messageOf(error)}`,
+      )
+    }
+    if (!underRemoteRoot(target.targetKey, roots)) {
+      throw new DirectoryPickerError(
+        'directory-create-failed',
+        target.displayPath,
+        `cannot create '${target.displayPath}': it resolves outside every configured remote root`,
+      )
+    }
+    const created = await this.call({ op: FS_OP_MKDIR, target }, {
+      ...createFailure(target.displayPath),
+      afterSend: cause => `cannot confirm creation of '${target.displayPath}': ${cause}`,
+    })
+    if (!created.ok) {
+      throw created.code === 'FS_ALREADY_EXISTS'
+        ? new DirectoryPickerError('directory-exists', target.displayPath, `${target.displayPath} already exists`)
+        : new DirectoryPickerError('directory-create-failed', target.displayPath, created.message)
+    }
+    try {
+      mkdirResponseSchema.parse(created.value)
+    } catch (error: unknown) {
+      throw new DirectoryPickerError(
+        'directory-create-failed',
+        target.displayPath,
+        `cannot confirm creation of '${target.displayPath}': the helper returned a malformed answer: ${messageOf(error)}`,
+      )
+    }
+    return target.displayPath
   }
 
   /**
@@ -164,7 +252,7 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
    * @returns the level's listing with its Windows ancestry.
    */
   private async listRemote(path: string, signal?: AbortSignal): Promise<DirectoryListing> {
-    const resolved = await this.call({ op: FS_OP_RESOLVE, path }, path, signal)
+    const resolved = await this.call({ op: FS_OP_RESOLVE, path }, listFailure(path), signal)
     if (!resolved.ok) {
       throw new DirectoryPickerError('directory-unreadable', path, `cannot list '${path}': ${resolved.message}`)
     }
@@ -177,7 +265,7 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
         `cannot list '${path}': it resolves outside every configured remote root`,
       )
     }
-    const listed = await this.call({ op: FS_OP_LIST, target }, path, signal)
+    const listed = await this.call({ op: FS_OP_LIST, target }, listFailure(path), signal)
     if (!listed.ok) {
       throw new DirectoryPickerError('directory-unreadable', path, `cannot list '${path}': ${listed.message}`)
     }
@@ -206,10 +294,9 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
     if (this.canonicalRootsPromise === undefined) {
       const loading = this.loadCanonicalRoots()
       this.canonicalRootsPromise = loading
-      void loading.catch(() => {
-        /* v8 ignore next -- only one load is in flight, so this comparison guards a replaced cache. */
-        if (this.canonicalRootsPromise === loading) this.canonicalRootsPromise = undefined
-      })
+      // A failed resolution is retried by the next operation; the load is single-flight while it
+      // is in flight, so no newer entry can replace this one before its settlement.
+      void loading.catch(() => { this.canonicalRootsPromise = undefined })
     }
     return this.canonicalRootsPromise
   }
@@ -221,7 +308,7 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
   private async loadCanonicalRoots(): Promise<readonly string[]> {
     const roots: string[] = []
     for (const root of this.roots) {
-      const resolved = await this.call({ op: FS_OP_RESOLVE, path: root }, root, undefined)
+      const resolved = await this.call({ op: FS_OP_RESOLVE, path: root }, readFailure(root))
       if (!resolved.ok) {
         throw new DirectoryPickerError('directory-unreadable', root, `cannot resolve remote root '${root}': ${resolved.message}`)
       }
@@ -233,25 +320,31 @@ export default class EndpointDirectoryPicker extends DirectoryPicker {
   /**
    * Send one request on the shared endpoint connection.
    * @param request - the filesystem-family request.
-   * @param path - the operator-supplied path the failure message is about.
+   * @param failure - how this request's connection and send failures are reported; a request whose
+   *   effect is unknown after a send supplies its own `afterSend` message.
    * @param signal - caller lifetime.
    * @returns the endpoint answer, checked by the caller.
-   * @throws {DirectoryPickerError} `directory-unreadable` when the connection cannot be opened or
-   * the request cannot be sent; an abort throws its own reason instead.
+   * @throws {DirectoryPickerError} the failure's seam code when the connection cannot be opened or
+   *   the request cannot be sent; an abort throws its own reason instead.
    */
-  private async call(request: EndpointCallRequest, path: string, signal?: AbortSignal): Promise<EndpointCallAnswer> {
+  private async call(
+    request: EndpointCallRequest,
+    failure: CallFailure,
+    signal?: AbortSignal,
+  ): Promise<EndpointCallAnswer> {
     let session: EndpointSessionApi
     try {
       session = await this.ctx.endpoint.connect()
     } catch (error: unknown) {
       signal?.throwIfAborted()
-      throw new DirectoryPickerError('directory-unreadable', path, `cannot list '${path}': ${messageOf(error)}`)
+      throw new DirectoryPickerError(failure.code, failure.path, failure.message(messageOf(error)))
     }
     try {
       return await session.call(request, signal)
     } catch (error: unknown) {
       signal?.throwIfAborted()
-      throw new DirectoryPickerError('directory-unreadable', path, `cannot list '${path}': ${messageOf(error)}`)
+      const describe = failure.afterSend ?? failure.message
+      throw new DirectoryPickerError(failure.code, failure.path, describe(messageOf(error)))
     }
   }
 }

@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this provider when the workspace lives on a Windows machine reachable from the host and the model-facing file tools should work on that machine's files. It registers as `ctx.fs`, so `dsh-tool-fs`, `dsh-tool-fs-search` and every in-process consumer of the seam work over it unchanged.
+Mount this provider when the workspace lives on a Windows machine reachable from the host and the model-facing file tools should work on that machine's files. It registers as `ctx.fs`, so `dsh-tool-fs`, `dsh-tool-fs-search` and every in-process consumer of the seam work over it unchanged. The wire family also carries one creation operation, `fs.mkdir`, used by the [in-app directory browser](../directory-picker-endpoint/README.md); the `ctx.fs` service surface has no creation method.
 
 ### When to choose it
 
@@ -96,7 +96,7 @@ The provider is the filesystem Service Provider for the `ctx.fs` seam whose exec
 
 ### Main flow
 
-`resolve()` sends the path and working directory to the helper, receives the canonical target, and authorizes it. Every other operation re-checks the target key and sends its request over the shared session. Text streams open one remote iterator, pull chunks until `done`, and close it in a `finally`; provider disposal closes any stream still open.
+`resolve()` sends the path and working directory to the helper, receives the canonical target, and authorizes it. Every other operation re-checks the target key and sends its request over the shared session. Text streams open one remote iterator, pull chunks until `done`, and close it in a `finally`; provider disposal closes any stream still open. The family also carries `fs.mkdir`: the caller resolves and authorizes the child target, and the helper creates one non-recursive directory. An existing target is `FS_ALREADY_EXISTS`, a missing parent is `FS_NOT_FOUND`, a permission failure is `FS_PERMISSION_DENIED`, and any other failure is `FS_IO_ERROR`.
 
 ### Invariants and ownership
 
