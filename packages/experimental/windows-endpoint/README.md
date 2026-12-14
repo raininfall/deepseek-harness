@@ -53,7 +53,7 @@ Every request carries a host-assigned `id` that its response echoes.
 | `{ id, op: 'read-stream', handle, stream, maxBytes }` | one `stream` frame, ending the stream when it carries `eof` |
 | `{ id, op: 'kill', handle }` | an acknowledgement; the `exit` frame follows |
 
-A settled process arrives as an `exit` frame carrying `{ handle, code?, signal? }`, never as a response error. `spawn` writes `stdin` once and closes it; there is no streaming input primitive. `read-stream` answers failures such as an unknown handle with a response frame, so a successful pull is always a stream frame. The `spawn` environment entries overlay the helper's own environment — an entry replaces the inherited value of the same name and absent names stay inherited — so a host sends only the overrides it owns.
+A settled process arrives as an `exit` frame carrying `{ handle, code?, signal? }`, never as a response error. `spawn` writes `stdin` once and closes it; there is no streaming input primitive. `read-stream` answers failures such as an unknown handle with a response frame, so a successful pull is always a stream frame. The helper withholds credential-shaped and `DSH_*` names from its own environment before the `spawn` entries overlay it — an entry replaces the inherited value of the same name and absent names stay inherited — so a host sends only the overrides it owns, and a credential reaches a command only when a caller forwards it explicitly.
 
 ```text
 host → helper: { id: 1, op: 'spawn', commandLine: 'pwsh -NoProfile -NonInteractive -Command "Write-Output hi"' }

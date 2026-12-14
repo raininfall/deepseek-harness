@@ -118,7 +118,7 @@ deadline 在 spawn 往返之前启动，因此准备期间或往返期间的到�
 - 首因分类归宿主机所有，即便 exit 帧可以携带标志：seam 保证 `timedOut` 与 `aborted` 互斥，而这只有融合后的 deadline 能决定。
 - `done` 永不 reject。它在退出结果与排空输出之后结算，并受 `graceMs` 约束，使永不结束的流无法拖住拆除流程。
 - handle 身份按连接隔离。共享服务绝不复用已结算的通道，本 provider 也绝不在新通道上重放任何进程、拉取或响应。
-- helper 以连接用户的权限运行。文件系统 provider 用它的 allowed roots 限制模型提供的路径；命令仍能触达连接用户可达的一切，远端既没有沙箱原语也没有环境清洗。
+- helper 以连接用户的权限运行。文件系统 provider 用它的 allowed roots 限制模型提供的路径；命令仍能触达连接用户可达的一切，远端没有沙箱原语。helper 会从继承的环境里清洗掉形似凭据的名字与 `DSH_*` 名字，而显式 `env` 条目仍会到达命令。
 
 </details>
 
@@ -154,7 +154,7 @@ deadline 在 spawn 往返之前启动，因此准备期间或往返期间的到�
 - **会话 workspace 必须是 Windows 路径** — `tool-pwsh` 把会话 workspace 作为 `workdir` 传入，并用宿主机自己的路径规则解析模型给出的相对路径，因此 workspace 是宿主机路径的组合会让每条命令都以 `ENDPOINT_WORKDIR` 失败。请把 workspace 指向远端机器。
 - **helper 是独立的包** — 本包只发布宿主机一侧；Windows 机器运行 [`dsh-endpoint-helper`](../endpoint-helper/README.zh.md)，由它提供进程原语与各请求族，嵌入进程也可以用 `listenEndpointServer` 与 `attachEndpointHelper` 启动同一个 helper。
 - **命令无隔离** — 命令以连接用户的 Windows 权限运行。既没有受限令牌沙箱，也没有针对命令的工作目录白名单，因此即便文件系统 provider 的 allowed roots 限制了文件工具，命令仍能触达该用户可达的一切。
-- **helper 的环境被原样继承** — 与本地 subprocess 服务不同，端点不清洗 helper 环境中形似凭据的变量。调用方 `env` 与受管理的 `DSH_*` 会叠加其上，但 helper 进程自身携带的一切对命令可见。
+- **环境清洗只按名字匹配** — helper 与本地 subprocess 服务一样，从命令继承的环境里清洗掉形似凭据的名字和所有 `DSH_*` 名字，因此以无关名字保存的密钥仍会到达命令，而显式 `env` 条目总是保留。
 - **被拒绝的 spawn 会 reject 前台结果** — 与本地 seam 一致，`result()` reject 而 `done` resolve；`spawn failed: …` 是读取路径唯一能看到的故事。
 - **永不结束的流会丢掉自己的尾部** — 退出后的排空受 `graceMs` 约束。某个存活进程（例如 Microsoft Store PowerShell 的 breakaway 子进程）握住输出管道，代价是该流剩余尾部，而不是结算本身。
 - **商店版 PowerShell 不保证整棵树被终止** — Microsoft Store（MSIX）版 PowerShell 7 的子进程运行在它自己的 breakaway Job 下，因此杀 handle 只结束 `pwsh`，不结束它启动的进程。当终止必须覆盖孙进程时，把 `pwshPath` 指向 Windows PowerShell 5.1 或 MSI/WinGet 版 PowerShell 7；已在验收机上实测（商店版 7.7.0 留下子进程，5.1.26100 一并结束）。

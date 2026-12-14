@@ -53,7 +53,7 @@ both:    channel.onFrame(listener); await channel.send({ type: 'request', payloa
 | `{ id, op: 'read-stream', handle, stream, maxBytes }` | 一帧 `stream`，带 `eof` 时表示该流结束 |
 | `{ id, op: 'kill', handle }` | 一次确认；随后收到 `exit` 帧 |
 
-结算的进程以 `exit` 帧到达，携带 `{ handle, code?, signal? }`，绝不用 response 报错。`spawn` 写入一次 `stdin` 即关闭，没有流式输入原语。`read-stream` 对未知 handle 等失败用 response 帧回复，因此成功的拉取总是 stream 帧。`spawn` 的环境条目叠加在 helper 自身环境之上——同名条目替换继承值，未出现的名字保持继承——因此 host 只发送自己负责的覆盖项。
+结算的进程以 `exit` 帧到达，携带 `{ handle, code?, signal? }`，绝不用 response 报错。`spawn` 写入一次 `stdin` 即关闭，没有流式输入原语。`read-stream` 对未知 handle 等失败用 response 帧回复，因此成功的拉取总是 stream 帧。helper 先从自身环境中清洗掉形似凭据的名字和所有 `DSH_*` 名字，`spawn` 的条目再叠加其上——同名条目替换继承值，未出现的名字保持继承——因此 host 只发送自己负责的覆盖项，凭据只有调用方显式转发时才会到达命令。
 
 ```text
 host → helper: { id: 1, op: 'spawn', commandLine: 'pwsh -NoProfile -NonInteractive -Command "Write-Output hi"' }

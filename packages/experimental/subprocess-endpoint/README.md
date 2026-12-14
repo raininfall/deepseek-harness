@@ -113,7 +113,7 @@ No direct invalidation; the named consumers own any request-prefix changes.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **No interactive standard input or terminal** — the wire writes standard input once at spawn and has no `write-stdin` or terminal primitive, so an LSP server, a persistent shell, and `spawnTerminal` are unsupported; `terminalEnvironment` still reports the helper's platform because consumers read it before allocating.
-- **The helper's environment is the child's base** — entries overlay it and `null` removes a name, but the helper does not scrub credential-shaped names from its own environment; unlike `subprocess-local`, a child sees whatever the helper process carries.
+- **The helper's environment is the child's base** — entries overlay it and `null` removes a name. The helper withholds credential-shaped and `DSH_*` names from what it inherits, matching `subprocess-local`; a secret stored under an unrelated name, or one a caller passes explicitly, is what a child still sees.
 - **No Windows Job containment for Store PowerShell** — a Microsoft Store (MSIX) PowerShell 7 launches its children under its own breakaway Job, so a handle kill ends `pwsh` but not what it started; this matters for any command that starts one.
 - **A stream that never ends loses its tail** — draining after the exit is bounded by `graceMs`, and an abandoned pull stays outstanding on the channel until it closes.
 - **Executable lookup reads the helper's account** — the search uses the helper's `PATH` and `PATHEXT` (with explicit overrides), so a command reachable only from another account's environment is not found.

@@ -140,7 +140,7 @@ No direct invalidation; the consumer tools own any request-prefix changes.
 - **No sandbox mode** — the provider reports no `sandboxMode` and ignores a per-call sandbox policy. Allowed roots fence model-supplied paths; they are not a kernel sandbox.
 - **No watch support** — the base provider's rejection applies; remote file watching needs a separate wire primitive.
 - **A large directory listing fails rather than truncates** — a listing whose encoded entries exceed 8 MiB reports `FS_TOO_LARGE`.
-- **The helper's local provider inherits the helper's environment** — the endpoint runs as the connecting user and does not scrub the helper's own environment.
+- **Filesystem work runs inside the helper process** — it uses that process's account and environment; the credential scrub applies to spawned children, not to the helper itself.
 
 <a id="dev-note"></a>
 ### Dev Note

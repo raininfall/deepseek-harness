@@ -46,7 +46,7 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 三个进程原语加一个事件：
 
-- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` 或 error。`stdin` 写一次即关闭；值缺失时描述符保持缺失而不是给一条空管道，符合 seam 的[无交互输入词汇](../../../../packages/shell/shell/README.zh.md#known-limitations-and-deferred-work)；没有单独的 `write-stdin` 原语。进程加入 kill-on-close job object，因此 transport 丢失或 `kill` 会终止整棵树。`env` 中值为 `null` 的条目会移除继承来的名字——Windows 上不区分大小写——于是 seam 的环境 tombstone 契约在线上成立，而不是被 JSON 序列化丢掉。
+- `spawn` `{ commandLine, cwd?, env?, stdin?: base64|null }` → `{ handle }` 或 error。`stdin` 写一次即关闭；值缺失时描述符保持缺失而不是给一条空管道，符合 seam 的[无交互输入词汇](../../../../packages/shell/shell/README.zh.md#known-limitations-and-deferred-work)；没有单独的 `write-stdin` 原语。进程加入 kill-on-close job object，因此 transport 丢失或 `kill` 会终止整棵树。`env` 中值为 `null` 的条目会移除继承来的名字——Windows 上不区分大小写——于是 seam 的环境 tombstone 契约在线上成立，而不是被 JSON 序列化丢掉。子进程环境从 helper 自身环境出发，并先清洗掉形似凭据的名字与 `DSH_*` 名字——与本地每次 spawn 的清洗一致；显式条目在该清洗之后叠加，因此调用方只有刻意为之才会转发凭据。
 - `read-stream` `{ handle, stream: 1|2, maxBytes }` → 以 eof 结束的 stream 帧。拉取模型：helper 把每条 OS 管道泵进有界逐流缓冲——每流一个 reader，二者不会互相死锁——`read-stream` 从缓冲拉取、释放容量。
 - `kill` `{ handle }` → ack；helper 随后发 `exit`。
 
@@ -104,7 +104,7 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 [`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具、目录浏览器 browse 后端与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.0）上 13/13 通过：列目录、读、写、经 browse 后端新建目录、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。证据在 `build/live-evidence/windows-endpoint-helper/`。
 
-单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
+单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 对继承环境的清洗（形似凭据的名字与 `DSH_*` 名字被剔除、显式条目保留、且与 `dsh-subprocess` 公布的清洗定义一致）、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
 
 `fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建。验收驱动的 `fs-mkdir` 场景经 browse 后端新建一个目录，用远端 `Test-Path -PathType Container` 确认远端把它报告为目录，并在重复同一新建时收到 `directory-exists`。
 

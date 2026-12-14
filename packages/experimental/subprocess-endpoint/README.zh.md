@@ -114,7 +114,7 @@ listenEndpointServer({
 <a id="known-limitations-and-deferred-work"></a>
 
 - **没有交互式标准输入或终端** —— 线上只在 spawn 时写入一次标准输入，没有 `write-stdin` 或终端原语，因此 LSP server、常驻 shell 与 `spawnTerminal` 都不受支持；`terminalEnvironment` 仍会报告 helper 的平台，因为消费者会在分配之前读取它。
-- **helper 的环境就是子进程的基础环境** —— 条目会覆盖它，`null` 会移除某个名字，但 helper 不会从自身环境中清洗凭证形状的名字；与 `subprocess-local` 不同，子进程能看到 helper 进程携带的一切。
+- **helper 的环境就是子进程的基础环境** —— 条目会覆盖它，`null` 会移除某个名字。helper 与 `subprocess-local` 一样，会从继承的环境里清洗掉形似凭据的名字和 `DSH_*` 名字；以无关名字保存的密钥，或调用方显式传入的密钥，仍会被子进程看到。
 - **Store 版 PowerShell 不在 Windows Job 收容内** —— Microsoft Store（MSIX）版 PowerShell 7 会在自己的 breakaway Job 下启动子进程，因此杀 handle 只结束 `pwsh`，不结束它启动的东西；任何启动它的命令都受此影响。
 - **永不结束的流会丢失尾部** —— exit 之后的排空受 `graceMs` 约束，被放弃的拉取会一直挂在该通道上直到连接关闭。
 - **可执行文件查找读取 helper 的账号** —— 搜索使用 helper 的 `PATH` 与 `PATHEXT`（叠加显式覆盖项），因此只有在其他账号环境下才能访问的命令找不到。
