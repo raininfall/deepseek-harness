@@ -2,11 +2,12 @@
  * Live acceptance driver for the Windows remote execution endpoint.
  *
  * Boots an in-process Cordis composition with the real endpoint connection service, the PowerShell,
- * filesystem, and subprocess endpoint providers, the native tool registry, and the model-facing
- * `pwsh` and filesystem tools, then drives every scenario through `ctx.tools.execute` or the
- * subprocess seam itself and asserts on the model-visible text or the collected output. The driver
- * runs on a host that is not the Windows machine: the peer address and pre-shared key select the
- * machine, and the writable root selects the workspace there.
+ * filesystem, and subprocess endpoint providers, the directory-picker browse backend, the native
+ * tool registry, and the model-facing `pwsh` and filesystem tools, then drives every scenario
+ * through `ctx.tools.execute`, the browse capability, or the subprocess seam itself and asserts on
+ * the model-visible text or the collected output. The driver runs on a host that is not the Windows
+ * machine: the peer address and pre-shared key select the machine, and the writable root selects
+ * the workspace there.
  *
  * The two comparison compositions used by the schema-invariance scenarios mount the local
  * providers (`dsh-pwsh-local`, `dsh-fs-local`) with registration only; no local command runs and no
@@ -29,9 +30,11 @@ import { readFileSync } from 'node:fs'
 import { win32 } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import EndpointDirectoryPicker from '@deepseek-ai/dsh-directory-picker-endpoint'
 import EndpointConnection from '@deepseek-ai/dsh-endpoint'
 import EndpointFileSystem from '@deepseek-ai/dsh-fs-endpoint'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import { DirectoryPickerError } from '@deepseek-ai/dsh-host-directory-picker'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import PwshEndpointExecutor from '@deepseek-ai/dsh-pwsh-endpoint'
 import PwshLocalExecutor from '@deepseek-ai/dsh-pwsh-local'
@@ -62,7 +65,7 @@ const EXIT_USAGE = 2
 /** Deadline for the TLS handshake, which also bounds an unreachable peer; it bounds no work after it. */
 const CONNECT_TIMEOUT_MS = 10_000
 
-/** Deadline for one model-tool scenario, so a stuck remote process cannot hang the driver. */
+/** Deadline for one scenario's awaited work, so a stuck remote process or browse call cannot hang the driver. */
 const SCENARIO_TIMEOUT_MS = 60_000
 
 /** Absolute Windows path forms: a drive-qualified path or a UNC share. */
@@ -82,6 +85,7 @@ const SCENARIO_NAMES = [
   'fs-read',
   'pwsh-read-file',
   'pwsh-directory-listing',
+  'fs-mkdir',
   'fs-sandbox-denied',
   'subprocess-spawn',
   'subprocess-resolve',
@@ -92,6 +96,12 @@ const SCENARIO_NAMES = [
 
 /** Model-visible file content the write and read scenarios share. */
 const CONTENT_LINES = ['acceptance line one', 'second line: endpoint', 'third line: héllo ✓'] as const
+
+/** Directory the browse-backend scenario creates under the configured root. */
+const CREATED_DIR_NAME = 'created'
+
+/** Listing bound the browse backend applies while serving the acceptance root; one level, far above its size. */
+const BROWSE_MAX_ENTRIES = 1_000
 
 /** The exact text written through the `write` tool; the trailing newline makes three lines. */
 const CONTENT = `${CONTENT_LINES.join('\n')}\n`
@@ -137,7 +147,7 @@ class UsageError extends Error {}
 
 const USAGE = `Usage: pnpm exec tsx scripts/verify-windows-endpoint.ts --host <host> --port <port> --secret-file <path> --root <windows-path> [--json]
 
-Runs the live Windows endpoint acceptance scenarios through the model-facing pwsh and file tools, and through the subprocess seam.
+Runs the live Windows endpoint acceptance scenarios through the model-facing pwsh and file tools, the directory-picker browse backend, and the subprocess seam.
 
 Arguments:
   --host <host>         Host or address the Windows helper listens on (required)
@@ -265,6 +275,34 @@ function expect(condition: unknown, message: string): asserts condition {
 }
 
 /**
+ * Await one browse-backend call within the scenario deadline.
+ *
+ * The browse capability carries no abort signal and the endpoint request has no deadline of its
+ * own, so a helper that accepts a request and stops answering would leave this await pending
+ * forever and keep the run from settling or cleaning up.
+ * @param work - the browse call to await.
+ * @param description - what the call does, for the failure text.
+ * @param signal - scenario deadline fused with the run's interruption.
+ * @returns the call's result.
+ * @throws Error when the call outlives the deadline or the run is interrupted.
+ */
+async function withinScenario<T>(work: Promise<T>, description: string, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) throw new Error(`${description} did not finish: ${describeError(signal.reason)}`)
+  let onAbort: (() => void) | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = (): void => { reject(new Error(`${description} did not finish: ${describeError(signal.reason)}`)) }
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+    ])
+  } finally {
+    if (onAbort !== undefined) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+/**
  * Join the text blocks of one model-visible tool result.
  * @param result - settled tool result.
  * @returns the text the model would receive.
@@ -378,7 +416,8 @@ function assertIdenticalDefinitions(endpointCtx: Context, localCtx: Context, nam
 /**
  * Boot the endpoint composition: the real connection service, both endpoint providers, the native
  * registry, the prompt and shell-environment services, the real working-directory service, and the
- * model-facing `pwsh` and file tools.
+ * model-facing `pwsh` and file tools. It also mounts the directory-picker browse backend over the
+ * same channel, so creation reaches the endpoint the way the in-app browser reaches it.
  * @param options - peer address and writable Windows root.
  * @param secret - validated pre-shared secret.
  * @returns the mounted context, which the caller must dispose.
@@ -400,6 +439,7 @@ async function bootEndpointComposition(options: CliOptions, secret: string): Pro
     })
     await ctx.plugin(PwshEndpointExecutor, { cwd: options.root })
     await ctx.plugin(EndpointFileSystem, { allowedRoots: [options.root] })
+    await ctx.plugin(EndpointDirectoryPicker, { remoteRoots: [options.root], maxEntries: BROWSE_MAX_ENTRIES })
     await ctx.plugin(EndpointSubprocessRuntime, { graceMs: SUBPROCESS_GRACE_MS })
     // Host-side default only: every endpoint call supplies its Windows directory from --root, and
     // this driver executes tools without an Agent, so this default is never resolved.
@@ -441,19 +481,27 @@ async function bootLocalComposition(): Promise<Context> {
 }
 
 /**
- * Create the acceptance directory before the first tool call uses it as its working directory.
+ * Create the acceptance directory before the first tool call uses it as its working directory,
+ * and clear an empty creation target left by an interrupted earlier run.
  *
  * The configured root may not exist on a first run, and the helper cannot start a process in a
  * directory that does not exist. This preparation runs from the drive (or UNC share) root, which
- * exists, and the runtime call creates every missing directory below it.
+ * exists, and the runtime call creates every missing directory below it. A run killed before its
+ * cleanup would otherwise leave the creation target behind and make the next run report
+ * `directory-exists` for a directory nobody wants.
  * @param ctx - endpoint composition whose shell service runs the preparation command.
  * @param root - configured Windows root.
  * @param notesDir - directory the file scenarios write into.
+ * @param createdDir - directory the browse-backend scenario creates.
  * @throws Error when the remote preparation command fails or exits non-zero.
  */
-async function prepareWorkspace(ctx: Context, root: string, notesDir: string): Promise<void> {
+async function prepareWorkspace(ctx: Context, root: string, notesDir: string, createdDir: string): Promise<void> {
+  const command = `[System.IO.Directory]::CreateDirectory('${quotePowerShell(notesDir)}') | Out-Null`
+    + `; if (Test-Path -LiteralPath '${quotePowerShell(createdDir)}' -PathType Container) { `
+    + `if ((Get-ChildItem -LiteralPath '${quotePowerShell(createdDir)}' -Force | Measure-Object).Count -eq 0) { `
+    + `Remove-Item -LiteralPath '${quotePowerShell(createdDir)}' -Force } }`
   const spec = ctx.shell.resolve({
-    command: `[System.IO.Directory]::CreateDirectory('${quotePowerShell(notesDir)}') | Out-Null`,
+    command,
     workdir: win32.parse(root).root,
   })
   const result = await (await ctx.shell.execute(spec)).result()
@@ -547,6 +595,7 @@ async function runScenarios(
 ): Promise<ScenarioResult[]> {
   const notesDir = win32.join(options.root, 'notes')
   const filePath = win32.join(notesDir, 'accept.txt')
+  const createdDir = win32.join(options.root, CREATED_DIR_NAME)
   const callTool = createToolCaller(ctx, lifecycle.signal)
   const results: ScenarioResult[] = []
 
@@ -632,6 +681,47 @@ async function runScenarios(
       `listing did not contain "accept.txt": ${JSON.stringify(text)}`,
     )
     return `Get-ChildItem -Name listed: ${names.join(', ')}`
+  }))
+
+  results.push(await executeScenario('fs-mkdir', redact, async () => {
+    const capability = ctx.directoryPicker.capability()
+    expect(
+      capability.kind === 'browse',
+      `the picker registered a "${capability.kind}" capability, expected the browse capability`,
+    )
+    const created = await withinScenario(
+      capability.createDirectory(options.root, CREATED_DIR_NAME),
+      `creation of ${createdDir}`,
+      scenarioSignal(lifecycle.signal),
+    )
+    expect(
+      created.toLowerCase() === createdDir.toLowerCase(),
+      `creation reported ${JSON.stringify(created)}, expected ${JSON.stringify(createdDir)}`,
+    )
+    const present = successfulText(await callTool('pwsh', {
+      description: 'Confirm the created directory on the remote machine',
+      command: `Test-Path -LiteralPath '${quotePowerShell(createdDir)}' -PathType Container`,
+    }), 'pwsh call')
+    expect(
+      present.trim() === 'True',
+      `the created directory was not a remote container: ${JSON.stringify(present)}`,
+    )
+    let duplicate: unknown
+    try {
+      await withinScenario(
+        capability.createDirectory(options.root, CREATED_DIR_NAME),
+        `the repeated creation of ${createdDir}`,
+        scenarioSignal(lifecycle.signal),
+      )
+    } catch (error) {
+      duplicate = error
+    }
+    expect(duplicate instanceof DirectoryPickerError, `a repeated creation did not raise a picker failure: ${describeError(duplicate)}`)
+    expect(
+      duplicate.code === 'directory-exists',
+      `a repeated creation answered ${duplicate.code}, expected directory-exists: ${duplicate.message}`,
+    )
+    return `browse backend created ${created}, the remote machine reported it as a container, and a repeated creation answered directory-exists`
   }))
 
   results.push(await executeScenario('fs-sandbox-denied', redact, async () => {
@@ -750,13 +840,34 @@ function mutateSecret(secret: string): string {
 }
 
 /**
- * Remove the one test file this driver created and its directory when empty. The configured root
- * itself is never removed, and no repository path is touched.
+ * Remove one directory this run owns when nothing else is inside it.
+ * @param ctx - endpoint composition whose shell service runs the removal.
+ * @param directory - Windows directory to remove.
+ */
+async function removeRemoteDirectoryWhenEmpty(ctx: Context, directory: string): Promise<void> {
+  const command = `if (Test-Path -LiteralPath '${quotePowerShell(directory)}') { `
+    + `if ((Get-ChildItem -LiteralPath '${quotePowerShell(directory)}' -Force | Measure-Object).Count -eq 0) { `
+    + `Remove-Item -LiteralPath '${quotePowerShell(directory)}' -Force } }`
+  try {
+    const spec = ctx.shell.resolve({ command })
+    const result = await (await ctx.shell.execute(spec)).result()
+    if (result.exitCode !== 0) {
+      throw new Error(`the remote directory cleanup exited with code ${String(result.exitCode)}: ${result.stderr.text}`)
+    }
+  } catch (error) {
+    process.stderr.write(`verify-windows-endpoint: could not remove ${directory}: ${describeError(error)}\n`)
+  }
+}
+
+/**
+ * Remove the test file and the directories this run owns, each directory only while empty. The
+ * configured root itself is never removed, and no repository path is touched.
  * @param ctx - endpoint composition used for the filesystem and PowerShell calls.
  * @param filePath - file the write scenario created.
  * @param notesDir - directory the first scenario created.
+ * @param createdDir - directory the browse-backend scenario created.
  */
-async function cleanupRemote(ctx: Context, filePath: string, notesDir: string): Promise<void> {
+async function cleanupRemote(ctx: Context, filePath: string, notesDir: string, createdDir: string): Promise<void> {
   const signal = AbortSignal.timeout(30_000)
   try {
     const target = await ctx.fs.resolve(filePath, { signal })
@@ -765,19 +876,8 @@ async function cleanupRemote(ctx: Context, filePath: string, notesDir: string): 
   } catch (error) {
     process.stderr.write(`verify-windows-endpoint: could not remove ${filePath}: ${describeError(error)}\n`)
   }
-  // Remove only the directory this run created, and only while nothing else is inside it.
-  const command = `if (Test-Path -LiteralPath '${quotePowerShell(notesDir)}') { `
-    + `if ((Get-ChildItem -LiteralPath '${quotePowerShell(notesDir)}' -Force | Measure-Object).Count -eq 0) { `
-    + `Remove-Item -LiteralPath '${quotePowerShell(notesDir)}' -Force } }`
-  try {
-    const spec = ctx.shell.resolve({ command })
-    const result = await (await ctx.shell.execute(spec)).result()
-    if (result.exitCode !== 0) {
-      throw new Error(`the remote directory cleanup exited with code ${String(result.exitCode)}: ${result.stderr.text}`)
-    }
-  } catch (error) {
-    process.stderr.write(`verify-windows-endpoint: could not remove ${notesDir}: ${describeError(error)}\n`)
-  }
+  await removeRemoteDirectoryWhenEmpty(ctx, notesDir)
+  await removeRemoteDirectoryWhenEmpty(ctx, createdDir)
 }
 
 /**
@@ -832,6 +932,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const notesDir = win32.join(options.root, 'notes')
   const filePath = win32.join(notesDir, 'accept.txt')
+  const createdDir = win32.join(options.root, CREATED_DIR_NAME)
   const redact = (text: string): string => text.replaceAll(secret, '<secret>').replaceAll(mutateSecret(secret), '<secret>')
 
   let ctx: Context | undefined
@@ -850,7 +951,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     if (reachedEndpoint) {
       try {
-        await prepareWorkspace(ctx, options.root, notesDir)
+        await prepareWorkspace(ctx, options.root, notesDir, createdDir)
         prepared = true
       } catch (error) {
         const detail = truncateDetail(redact(`workspace preparation failed: ${describeError(error)}`))
@@ -873,7 +974,7 @@ async function main(argv: readonly string[]): Promise<number> {
     if (ctx !== undefined) {
       if (prepared) {
         try {
-          await cleanupRemote(ctx, filePath, notesDir)
+          await cleanupRemote(ctx, filePath, notesDir, createdDir)
         } catch (error) {
           process.stderr.write(`verify-windows-endpoint: cleanup failed: ${describeError(error)}\n`)
         }

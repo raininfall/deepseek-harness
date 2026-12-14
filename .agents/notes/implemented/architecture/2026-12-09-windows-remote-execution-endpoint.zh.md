@@ -102,11 +102,11 @@ Confinement 延后：allowed roots 只约束模型提供的文件系统路径，
 
 ## 验证
 
-[`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.0）上 12/12 通过：列目录、读、写、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。证据在 `build/live-evidence/windows-endpoint-helper/`。
+[`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具、目录浏览器 browse 后端与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.0）上 13/13 通过：列目录、读、写、经 browse 后端新建目录、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。证据在 `build/live-evidence/windows-endpoint-helper/`。
 
 单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
 
-`fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建；部署了支持 `fs.mkdir` 的 helper 后，Windows 验收驱动会增加新建场景。
+`fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建。验收驱动的 `fs-mkdir` 场景经 browse 后端新建一个目录，用远端 `Test-Path -PathType Container` 确认远端把它报告为目录，并在重复同一新建时收到 `directory-exists`。
 
 `dsh-endpoint-helper --install-service` 在 N403060 上从路径含空格的部署目录中免提权完成注册：action 行给 helper 入口与 secret 路径都加了引号，触发器的首次启动在 18:33:43 把 helper 拉起到 `3082`，一秒后被结束的 helper 在下一次重复（18:38:39，实测 18:38:46，新的进程号）重新监听，`--uninstall-service` 删除该任务。同一台机器拒绝给该账户登录触发器的任务，并且在失败重启策略下从不重试失败的 action，因此任务使用重复触发器且不携带重启策略。
 
