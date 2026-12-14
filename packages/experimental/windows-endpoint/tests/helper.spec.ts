@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { brandNumber } from '@deepseek-ai/dsh-brand'
+import { DSH_ENV_PREFIX, SENSITIVE_ENV_PATTERN } from '@deepseek-ai/dsh-subprocess'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describe, expect, it } from 'vitest'
 import {
@@ -317,10 +318,13 @@ describe('endpoint helper spawn', () => {
     h.channel.request(spawnRequest(1, 'node demo.mjs', { cwd: 'C:\\work', env: { PATH: 'C:\\Windows' } }))
     expect(responseOf(await h.channel.take()).ok).toBe(true)
     expect(h.spawns[0]?.options.cwd).toBe('C:\\work')
-    // The request entries overlay the helper's own environment; both reach the child.
+    // The request entries overlay the helper's scrubbed environment; both reach the child.
     const env = h.spawns[0]?.options.env as Record<string, string>
     expect(env.PATH).toBe('C:\\Windows')
-    const inherited = Object.entries(process.env).find(([key, value]) => key.toUpperCase() !== 'PATH' && value !== undefined)
+    const inherited = Object.entries(process.env).find(([key, value]) => value !== undefined
+      && key.toUpperCase() !== 'PATH'
+      && !SENSITIVE_ENV_PATTERN.test(key)
+      && !key.toUpperCase().startsWith(DSH_ENV_PREFIX))
     expect(inherited).toBeDefined()
     expect(env[inherited?.[0] ?? '']).toBe(inherited?.[1])
   })
@@ -867,6 +871,45 @@ describe('endpoint child environment', () => {
       .toEqual({ KEEP: 'yes' })
     expect(endpointChildEnvironment({ PATH: 'C:\\Windows', KEEP: 'yes' }, { PATH: null }, 'darwin'))
       .toEqual({ KEEP: 'yes' })
+  })
+
+  it('withholds credential-shaped names the helper inherited', () => {
+    expect(endpointChildEnvironment({
+      PATH: 'C:\\Windows',
+      LANG: 'C',
+      GITHUB_TOKEN: 'inherited',
+      DB_PASSWORD: 'inherited',
+      SSH_SECRET: 'inherited',
+      API_KEY: 'inherited',
+    }, undefined, 'win32')).toEqual({ PATH: 'C:\\Windows', LANG: 'C' })
+  })
+
+  it('withholds inherited DSH names whatever their case', () => {
+    expect(endpointChildEnvironment({ DSH_HOME: 'C:\\dsh', dsh_profile: 'default', PATH: 'C:\\Windows' }, undefined, 'win32'))
+      .toEqual({ PATH: 'C:\\Windows' })
+  })
+
+  it('keeps a credential the request supplies deliberately', () => {
+    expect(endpointChildEnvironment({ GITHUB_TOKEN: 'inherited' }, { GITHUB_TOKEN: 'explicit' }, 'darwin'))
+      .toEqual({ GITHUB_TOKEN: 'explicit' })
+  })
+
+  it('agrees with the ambient scrub definition local spawns use', () => {
+    const base = {
+      PATH: 'C:\\Windows',
+      HOME: 'C:\\Users\\operator',
+      LANG: 'C',
+      KEEP: 'yes',
+      GITHUB_TOKEN: 'inherited',
+      DB_PASSWORD: 'inherited',
+      SSH_SECRET: 'inherited',
+      API_KEY: 'inherited',
+      DSH_HOME: 'C:\\dsh',
+      dsh_profile: 'default',
+    }
+    const expected = Object.fromEntries(Object.entries(base)
+      .filter(([key]) => !SENSITIVE_ENV_PATTERN.test(key) && !key.toUpperCase().startsWith(DSH_ENV_PREFIX)))
+    expect(endpointChildEnvironment(base, undefined, 'win32')).toEqual(expected)
   })
 })
 

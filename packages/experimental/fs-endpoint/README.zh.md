@@ -140,7 +140,7 @@ listenEndpointServer({
 - **没有沙箱模式** —— provider 不报告 `sandboxMode`，也忽略每次调用的沙箱策略。Allowed roots 限制模型提供的路径；它们不是内核沙箱。
 - **不支持 watch** —— 适用基类的拒绝行为；远端文件监听需要单独的线上原语。
 - **过大的目录列表直接失败而非截断** —— 编码后条目超过 8 MiB 的列表报告 `FS_TOO_LARGE`。
-- **helper 的本地 provider 继承 helper 的环境** —— 端点以连接用户的身份运行，且不会清理 helper 自身的环境。
+- **文件系统操作在 helper 进程内运行** —— 它使用该进程的账号与环境；凭据清洗只作用于启动的子进程，不作用于 helper 自身。
 
 <a id="dev-note"></a>
 ### 开发备注

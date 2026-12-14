@@ -558,17 +558,30 @@ function writeStandardInput(stdin: Writable, data: string): void {
 }
 
 /**
- * Build one child environment: the helper's own environment with the request entries overlaid.
+ * Names the helper withholds from every child it starts, mirroring the ambient scrub
+ * `@deepseek-ai/dsh-subprocess` applies to local spawns.
+ *
+ * The definition is repeated instead of imported because `lib/bin.js` ships alone to the Windows
+ * machine: importing that package would bundle the harness runtime (Cordis and the proxy service)
+ * into the artifact. A test keeps this classification in step with the canonical constants.
+ */
+const SCRUBBED_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
+const SCRUBBED_ENV_PREFIX = 'DSH_'
+
+/**
+ * Build one child environment: the helper's own environment, scrubbed, with the request entries
+ * overlaid.
  *
  * Windows environment names are case-insensitive while the block keeps the spelling last written,
  * so an override replaces every earlier spelling of the same name instead of adding a second entry.
- * The helper does not scrub its own environment: the endpoint runs as the connecting user and
- * confines nothing, so a child sees what any process the user starts there would see.
- * @param base - environment the helper inherited.
+ * The scrub drops credential-shaped and `DSH_*` names from the inherited side only: `PATH`, locale,
+ * and proxy names survive so a child CLI runs normally, and a request entry is a deliberate opt-in
+ * that merges after the scrub, letting a caller forward a credential it means to pass.
+ * @param base - environment the helper inherited; the scrub applies to this side.
  * @param patch - entries the spawn request carries, or undefined for none; a `null` entry removes
  *   the inherited name instead of setting it.
  * @param platform - platform whose name comparison applies; defaults to the helper's platform.
- * @returns the complete environment for the child, with undefined base entries dropped.
+ * @returns the complete environment for the child, with scrubbed and undefined base entries dropped.
  */
 export function endpointChildEnvironment(
   base: Readonly<NodeJS.ProcessEnv>,
@@ -577,7 +590,10 @@ export function endpointChildEnvironment(
 ): Record<string, string> {
   const environment: Record<string, string> = {}
   for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined) environment[key] = value
+    if (value === undefined) continue
+    if (SCRUBBED_ENV_PATTERN.test(key)) continue
+    if (key.toUpperCase().startsWith(SCRUBBED_ENV_PREFIX)) continue
+    environment[key] = value
   }
   if (patch === undefined) return environment
   if (platform !== 'win32') {
