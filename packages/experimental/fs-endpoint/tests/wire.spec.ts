@@ -11,6 +11,7 @@ import {
   FS_OP_EDIT,
   FS_OP_LIST,
   FS_OP_LSTAT,
+  FS_OP_MKDIR,
   FS_OP_MOVE,
   FS_OP_PATCH,
   FS_OP_READ_BYTES,
@@ -62,6 +63,7 @@ describe('filesystem wire requests', () => {
       destination: { ...TARGET, targetKey: 'C:\\work\\b.txt' },
       options: {},
     },
+    { id: 19, op: FS_OP_MKDIR, target: { ...TARGET, targetKey: 'C:\\work\\dir', displayPath: 'C:\\work\\dir' } },
   ])('decodes request %j', (request) => {
     expect(parseFileSystemRequest(request)).toEqual(request)
   })

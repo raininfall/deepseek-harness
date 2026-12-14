@@ -1,9 +1,10 @@
 /**
  * Helper-side filesystem primitives against a real local directory: target resolution, text and
- * byte reads, pulled text streams, guarded writes, edits, patches, removals, and moves. The suite
- * runs the shipping local provider, so the wire layer is exercised without a TLS round trip.
+ * byte reads, pulled text streams, guarded writes, edits, patches, removals, moves, and directory
+ * creation. The suite runs the shipping local provider, so the wire layer is exercised without a
+ * TLS round trip.
  */
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -18,6 +19,7 @@ import {
   FS_OP_EDIT,
   FS_OP_LIST,
   FS_OP_LSTAT,
+  FS_OP_MKDIR,
   FS_OP_MOVE,
   FS_OP_PATCH,
   FS_OP_READ_BYTES,
@@ -33,6 +35,7 @@ import {
   listResponseSchema,
   lstatResponseSchema,
   deleteResponseSchema,
+  mkdirResponseSchema,
   readBytesResponseSchema,
   readTextResponseSchema,
   resolveResponseSchema,
@@ -105,6 +108,7 @@ describe('endpoint filesystem helper', () => {
     const extension = createFileSystemExtension()
     expect(extension.handles(FS_OP_RESOLVE)).toBe(true)
     expect(extension.handles(FS_OP_MOVE)).toBe(true)
+    expect(extension.handles(FS_OP_MKDIR)).toBe(true)
     expect(extension.handles('spawn')).toBe(false)
     extension.dispose?.()
   })
@@ -275,6 +279,30 @@ describe('endpoint filesystem helper', () => {
     const removed = deleteResponseSchema.parse(await execute(workspaceUnderTest, { op: FS_OP_DELETE, target: destinationTarget }))
     expect(Buffer.from(removed.before ?? '', 'base64').toString('utf8')).toBe('one\n')
     expect(() => readFileSync(destination)).toThrow()
+  })
+
+  it('creates one directory and refuses an existing target', async () => {
+    const workspaceUnderTest = workspace()
+    const child = join(workspaceUnderTest.root, 'created')
+    const target = resolveResponseSchema.parse(await execute(
+      workspaceUnderTest,
+      { op: FS_OP_RESOLVE, path: child },
+    )).target
+    expect(mkdirResponseSchema.parse(await execute(workspaceUnderTest, { op: FS_OP_MKDIR, target }))).toEqual({})
+    expect(statSync(child).isDirectory()).toBe(true)
+    await expect(execute(workspaceUnderTest, { op: FS_OP_MKDIR, target }))
+      .rejects.toMatchObject({ code: 'FS_ALREADY_EXISTS' })
+  })
+
+  it('refuses creation under a missing parent', async () => {
+    const workspaceUnderTest = workspace()
+    const child = join(workspaceUnderTest.root, 'missing', 'child')
+    const target = resolveResponseSchema.parse(await execute(
+      workspaceUnderTest,
+      { op: FS_OP_RESOLVE, path: child },
+    )).target
+    await expect(execute(workspaceUnderTest, { op: FS_OP_MKDIR, target }))
+      .rejects.toMatchObject({ code: 'FS_NOT_FOUND' })
   })
 
   it('reports a helper failure as a typed filesystem error', async () => {

@@ -269,6 +269,15 @@ export async function listLocalDirectory(path: string | undefined, options: Loca
 }
 
 /**
+ * Whether one name is a single path segment: non-blank, not `.` or `..`, and free of separators.
+ * @param name - operator-supplied directory name.
+ * @returns true when the name can be joined as one child segment.
+ */
+export function isSinglePathSegment(name: string): boolean {
+  return name.trim() !== '' && name !== '.' && name !== '..' && !/[/\\]/u.test(name)
+}
+
+/**
  * Create one child directory under an existing host parent.
  * @param path - fully qualified existing parent directory.
  * @param name - single non-blank path segment (no separators, not `.`/`..`).
@@ -285,7 +294,7 @@ export async function createLocalDirectory(path: string, name: string): Promise<
   const parent = resolve(path)
   // The backend owns segment validation; the Remote controller also refuses
   // invalid wire input, but direct service consumers must hit the same fence.
-  if (name.trim() === '' || name === '.' || name === '..' || /[/\\]/.test(name)) {
+  if (!isSinglePathSegment(name)) {
     throw new DirectoryPickerError('directory-create-failed', join(parent, name), `"${name}" is not a single path segment`)
   }
   const target = join(parent, name)

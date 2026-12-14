@@ -4,7 +4,7 @@
  * crosses the wire. The provider's allowed roots are host policy and are exercised in the provider
  * suite; this suite pins the wire half end to end.
  */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -18,9 +18,11 @@ import {
 import { createFileSystemExtension } from '../src/helper.ts'
 import {
   FS_OP_LIST,
+  FS_OP_MKDIR,
   FS_OP_READ_TEXT,
   FS_OP_RESOLVE,
   listResponseSchema,
+  mkdirResponseSchema,
   readTextResponseSchema,
   resolveResponseSchema,
 } from '../src/wire.ts'
@@ -38,7 +40,7 @@ afterEach(async () => {
 })
 
 describe('endpoint filesystem over TLS', () => {
-  it('resolves, lists, and reads through the shared connection', async () => {
+  it('resolves, lists, reads, and creates through the shared connection', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'dsh-fs-endpoint-tls-'))
     directories.push(directory)
     writeFileSync(join(directory, 'a.txt'), 'remote\n')
@@ -75,5 +77,15 @@ describe('endpoint filesystem over TLS', () => {
     if (!textAnswer.ok) throw new Error(`read failed: ${textAnswer.message}`)
     const text = readTextResponseSchema.parse(textAnswer.value)
     expect(Buffer.from(text.text, 'base64').toString('utf8')).toBe('remote\n')
+    const childAnswer = await session.call({ op: FS_OP_RESOLVE, path: join(directory, 'created') })
+    if (!childAnswer.ok) throw new Error(`resolve failed: ${childAnswer.message}`)
+    const child = resolveResponseSchema.parse(childAnswer.value).target
+    const mkdirAnswer = await session.call({ op: FS_OP_MKDIR, target: child })
+    if (!mkdirAnswer.ok) throw new Error(`mkdir failed: ${mkdirAnswer.message}`)
+    expect(mkdirResponseSchema.parse(mkdirAnswer.value)).toEqual({})
+    expect(statSync(join(directory, 'created')).isDirectory()).toBe(true)
+    const repeated = await session.call({ op: FS_OP_MKDIR, target: child })
+    if (repeated.ok) throw new Error('the second creation succeeded')
+    expect(repeated.code).toBe('FS_ALREADY_EXISTS')
   })
 })

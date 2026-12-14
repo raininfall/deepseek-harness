@@ -8,8 +8,9 @@
  * exceed the endpoint frame are the typed `FS_TOO_LARGE` failure.
  * @module @deepseek-ai/dsh-fs-endpoint/helper
  */
+import { mkdir } from 'node:fs/promises'
 import { Context } from '@deepseek-ai/cordis'
-import { FsError, FsTargetKey, FsVersion, type FsTarget, type FsWriteIntent } from '@deepseek-ai/dsh-fs'
+import { FsError, FsTargetKey, FsVersion, fsErrorFromErrno, type FsTarget, type FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
@@ -24,6 +25,7 @@ import {
   FS_OP_EDIT,
   FS_OP_LIST,
   FS_OP_LSTAT,
+  FS_OP_MKDIR,
   FS_OP_MOVE,
   FS_OP_PATCH,
   FS_OP_READ_BYTES,
@@ -286,6 +288,10 @@ class FileSystemExtension implements EndpointPrimitiveExtension {
             sourceFailure: { code: outcome.sourceFailure.code, message: outcome.sourceFailure.message },
           }
       }
+      case FS_OP_MKDIR: {
+        await createDirectory(fs, targetOf(request.target), signal)
+        return {}
+      }
       /* v8 ignore next -- the request schema admits only the operations this switch maps. */
       default: return assertNever(request)
     }
@@ -394,6 +400,41 @@ function guardOf(expected: { readonly version: string } | undefined): { version:
  */
 function textOf(value: string): string {
   return Buffer.from(value, 'base64').toString('utf8')
+}
+
+/**
+ * Create one directory at its resolved target.
+ *
+ * The caller resolved the target first, so it can name a target that does not exist yet. The
+ * parent must already be a directory; creation is non-recursive. An abort is observed before the
+ * creation, and a creation past that point may still complete remotely, like every sent mutation.
+ * An existing target is `FS_ALREADY_EXISTS` whether it existed before the request or won a race
+ * with another creation.
+ * @param fs - provider on the machine that owns the files.
+ * @param target - resolved directory to create.
+ * @param signal - aborts the request.
+ * @throws FsError with code `FS_ALREADY_EXISTS` when the target exists, and the errno
+ *   classification of the failed creation otherwise.
+ */
+async function createDirectory(fs: LocalFileSystem, target: FsTarget, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  try {
+    await mkdir(fs.processPath(target), { recursive: false })
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') {
+      throw new FsError(`cannot create "${target.displayPath}": it already exists`, 'FS_ALREADY_EXISTS', { cause: error })
+    }
+    throw fsErrorFromErrno('create', target.displayPath, error)
+  }
+}
+
+/**
+ * Read the errno code of one caught filesystem failure.
+ * @param error - caught value.
+ * @returns its `code` field, or undefined when it carries none.
+ */
+function codeOf(error: unknown): unknown {
+  return (error as { code?: unknown } | null)?.code
 }
 
 /**

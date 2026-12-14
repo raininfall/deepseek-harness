@@ -16,7 +16,7 @@ Request, response, and exit bodies are JSON; stream bodies are a six-byte output
 
 The process primitives are `spawn`, `read-stream`, and `kill`. `spawn` takes a finished command line whose quoting the host owns; the helper splits it with the `CommandLineToArgvW` rules and starts the executable in a kill-on-close Job Object. Its environment entries overlay the helper's own, and an entry with a `null` value removes the inherited name so a caller can drop one. Output is pulled, never pushed: each stream has its own bounded reader, so a process writing stderr cannot block a host waiting on stdout, and a host that stops pulling blocks the process instead of growing helper memory. A settled process arrives as an exit frame, never as a response error. Standard input is written once at spawn and closed, and a request that carries none leaves the descriptor absent rather than an empty pipe, so a command that would read standard input as its source finds none; there is no runtime write primitive and no terminal primitive.
 
-Extensions carry other request families beside the process primitives. [`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.md) owns the `fs.*` family: resolve, metadata, listing, text and byte reads, text streams, writes, edits, patches, removals, and moves. [`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.md) owns the `subprocess.*` family: executable lookup in the helper's `PATH`, and the platform and default shell of that execution world.
+Extensions carry other request families beside the process primitives. [`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.md) owns the `fs.*` family: resolve, metadata, listing, text and byte reads, text streams, writes, edits, patches, removals, moves, and directory creation. [`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.md) owns the `subprocess.*` family: executable lookup in the helper's `PATH`, and the platform and default shell of that execution world.
 
 ## Shared connection and providers
 
@@ -116,7 +116,7 @@ User-global instruction and skill roots are Host configuration directories. A pr
         remoteRoots: ['C:\\projects']
 ```
 
-`kind: browse` pins the in-page browser on hosts that would otherwise resolve the native chooser, and the provider needs a host-level endpoint connection with the same peer as the preset's. Remote child creation is refused because the filesystem family has no create-directory operation; the browser reports the typed failure.
+`kind: browse` pins the in-page browser on hosts that would otherwise resolve the native chooser, and the provider needs a host-level endpoint connection with the same peer as the preset's. Remote child creation resolves the child through the same family, refuses a target outside every configured root, and creates one non-recursive directory; an existing child reports `directory-exists`.
 
 ## Filesystem identity and allowed roots
 

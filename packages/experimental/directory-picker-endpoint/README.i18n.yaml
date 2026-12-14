@@ -9,8 +9,8 @@
   en: 1edc642a9ec414d0
   zh: 9b346cb471f010ed
 /deepseek-ai-dsh-directory-picker-endpoint/summary:
-  en: ef381b31e21acb92
-  zh: 3051d4c26e889468
+  en: fb1f27bd664d321a
+  zh: a4fa67552d0cab14
 /deepseek-ai-dsh-directory-picker-endpoint/table-of-contents:
   en: d152484eb41ac6b4
   zh: 220ada94d2b54858
@@ -21,8 +21,8 @@
   en: 38e85e44c49abf5c
   zh: 9a38d91b6e5e1c9b
 /deepseek-ai-dsh-directory-picker-endpoint/use-this-package/minimal-configuration:
-  en: 842dd85553c3c320
-  zh: 62dfd4df97d2ca2e
+  en: d5115159aac048d8
+  zh: dd8211ad5f9010a1
 /deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: 7ae097f3abcc5d9c
@@ -30,11 +30,11 @@
   en: ebf9395802df2ba4
   zh: 7d7d514c7b001e78
 /deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation/main-flow:
-  en: 402474d5e38c37b2
-  zh: 02600025994d33f2
+  en: e5fac0973cb99685
+  zh: fd144797a0d33655
 /deepseek-ai-dsh-directory-picker-endpoint/understand-the-implementation/invariants-and-ownership:
-  en: 828faeb38a90ee9f
-  zh: 61387a9a16b2075f
+  en: ea722cd341c82e81
+  zh: cc816d5b2934cba1
 /deepseek-ai-dsh-directory-picker-endpoint/further-exploration:
   en: c6e7dff43e7b9b6e
   zh: 118a127c32b96618
@@ -45,8 +45,8 @@
   en: 93f2764beb0e231f
   zh: 5e6e7caa4723ad4b
 /deepseek-ai-dsh-directory-picker-endpoint/known-limitations-and-deferred-work:
-  en: 679ed3407e4bc39a
-  zh: 14c5b2cf8a8defec
+  en: c3d1a51bce01ee39
+  zh: 83d397cfff922131
 /deepseek-ai-dsh-directory-picker-endpoint/known-limitations-and-deferred-work/dev-note:
   en: 3dd6e51c462eed85
   zh: fdbc9216054024dc

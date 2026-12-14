@@ -23,7 +23,7 @@ import {
 } from './browse.ts'
 
 export {
-  boundedInsert, createLocalDirectory, fullyQualified, listLocalDirectory, raceAbort,
+  boundedInsert, createLocalDirectory, fullyQualified, isSinglePathSegment, listLocalDirectory, raceAbort,
 } from './browse.ts'
 export type { ListingCandidate } from './browse.ts'
 
