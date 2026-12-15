@@ -12,11 +12,11 @@
   en: 510e506f45576bdc
   zh: 2981eec161877d86
 /agent-note-windows-remote-execution-endpoint/decision/where-this-sits-in-the-harness:
-  en: b3d9aa3809ae393a
-  zh: 6b5d76932d73a150
+  en: 4a3088b1fea8c25b
+  zh: 276a0bf6f4dd82d6
 /agent-note-windows-remote-execution-endpoint/decision/scope-decisions:
-  en: cd9e231c0de120ba
-  zh: 3332353daf4d083b
+  en: ed7307cc84630c1d
+  zh: 8f067e8bbf9689fe
 /agent-note-windows-remote-execution-endpoint/decision/wire-protocol:
   en: 5e68ceaa17a9262b
   zh: 1d427e41986444a5
@@ -30,8 +30,8 @@
   en: 8d2a460af48c1fe0
   zh: 739be447f1844b36
 /agent-note-windows-remote-execution-endpoint/consequences:
-  en: 4d6789a7efde1fcd
-  zh: 6857b605914c4534
+  en: b631ca6a3972ed2d
+  zh: 03b0b015e6a78c1c
 /agent-note-windows-remote-execution-endpoint/verification:
   en: ca5b04a41384a133
   zh: e53e80d3f45de333

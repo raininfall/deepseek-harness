@@ -20,13 +20,15 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 这个分层纠正了早先「通信 + 统一 tool call」两部分式方案的四点。tool call 不上线：它是循环与工具实现之间的进程内契约，schema 必须稳定且对本地与远端完全一致，序列化它等于把模型 schema 冻进线协议。OS 差异靠选 executor（POSIX 用 `bash -c`、Windows 用 `pwsh -Command`）抹平，而不是在一侧模拟另一侧的 shell。统一的 `grep`/ripgrep 界面是单个工具的实现细节，不是协议层。真正的空白是 transport，本决策补的就是它。
 
+挂载 Session 界面与绑定 endpoint 是两个独立操作，因此运行在 Windows endpoint 上的 Session 会保留本地工具：在宿主机执行的 `Bash`、`subprocess-local`、`shell-local`、`terminal`、`process`、`git`、`worktree` 仍与端点工具并列挂载。这是明确写下的决策，不是组合的意外：用户的 Mac 与端点属同一信任域，端点是便利路径而非安全边界，且本地工具正是远端 Session 仍能读取自己仓库的原因。其后果是端点 Session 也能在宿主机上写入——这与宿主 Session 本有的触达范围相同——真正的边界只能来自 confinement 设计，而不是删掉工具。
+
 ### 范围决策
 
 **Transport：长驻 Node helper + TLS-over-TCP，而不是 Windows OpenSSH。** OpenSSH 能免费带认证，但 POSIX helper 的 Unix-socket 转发加逐流 TLS 在 Windows 上没有等价实现，而一个普通的 TLS 监听器更容易部署。helper 与 host 平台无关。
 
 **Executor：pwsh。** host 拼好 `pwsh -NoLogo -NoProfile -NonInteractive -Command "<cmd>"`——等价于 `bash-local` 拼 `bash -c`——并发送完整命令行。helper 在启动前按 `CommandLineToArgvW` 规则切分该行：Node 的 Windows spawn 会不加引号地追加可执行文件 token，含空格的程序路径无法原样传递。引号仍归 host，因为同一个参数表到达子进程。`cmd` 延后。
 
-**Confinement 延后。** 线上没有沙箱原语：Windows 没有 bwrap，真正的隔离是在远端机器上应用的 [Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)。端点以连接用户的 token 运行；文件系统 provider 用部署方声明的 allowed roots 约束模型提供的路径。`confine` 成为日后复用该沙箱的线上原语。
+**Confinement 延后——这是现实风险，不是中性观察。** 线上没有 `confine` 原语，端点的 `pwsh` executor 只透传请求里的 sandbox policy 而不执行它。远端 executor 以连接用户的完整 token 运行：每一次远端写入、每一个远端进程，只受该 Windows 账户可达范围的限制。
 
 **认证：PSK 走 `node:tls` 的 `pskCallback`。** helper 首跑生成 256-bit secret 并写入 ACL 收紧的私有文件；用户把它放进 host 配置字段，对应 POSIX helper 的 deployment-owned `helperHash`。不匹配即 TLS 握手失败，无未认证降级。复用仓库已证明的 [SSH 流安全选项](../../../../packages/ssh/ssh/src/stream-security.ts)。
 
@@ -90,7 +92,7 @@ Session 的工作目录就是远端 workspace 路径，因此凡是校验或比�
 
 PSK 对称且静态：一个 secret 双向认证、无前向保密、单授权 host、轮换靠手动。这是单 host 部署接受的取舍；第二个 host、按 host 审计或轮换需求出现时触发升 mTLS。
 
-Confinement 延后：allowed roots 只约束模型提供的文件系统路径，shell executor 运行的命令仍能触达连接用户可达的一切。
+Confinement 延后，这是端点最尖锐的一面：allowed roots 约束模型提供的 `ctx.fs` 路径，但远端 shell 执行的命令能触达连接账户可达的一切，而且端点工具的结果不会告诉读者这条命令未经约束。设计方向是在 `confine` seam 上提供一个 AppContainer 提供方——复用本地 shell executor 已在调用的 `sandbox.confine(argv, policy, signal)`——并以真实探测为前置分阶段构建。[Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)是它必须协调的前置事实：那条已上线的路径刻意选了写受限令牌而非 AppContainer，因为 AppContainer 令牌没有环境读取权限，子进程读的每个路径都要预先授权；远端命令场景恰好反转了这个前提（授权 workspace 读写、拒绝其余）。2026-12-15 在验收机上的一次探测已确定这两个悬而未决的问题：受支持的 attribute-list 启动路线能在 helper 自身的非提权进程上下文中把进程启动进一个新建 profile；该子进程只在其 SID 被授权处可写，它派生的孙进程仍被拒绝；这些授权就是本地 NTFS 普通 ACL，因为 `setup-nfs.ps1` 是把 Windows 上的 workspace 导出给 Mac，而不是在这里挂载网络共享。尚未构建的是提供方本身：它必须预先授权 shell 启动前就要读取的文件，并去掉受限 PowerShell 写到 stdout 的那行启动噪声。若在其他部署中按 profile 约束确实不可用，退路是给 helper 一个专用的低权限账户——按账户约束，而非按 profile 约束。
 
 **监督是每账户的计划任务。** `dsh-endpoint-helper --install-service` 注册一条 Task Scheduler 记录，其时间触发器以 `IgnoreNew` 每五分钟重复一次，并以安装账户的交互令牌、按注册时的监听设置运行 helper。重复本身就是恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。注册保持免提权，因为登录触发器会被拒绝给中等完整性调用方，这也是触发器改成重复的原因；因此任务只在该账户的会话中运行，验收也没有实测注销或重新登录。
 
