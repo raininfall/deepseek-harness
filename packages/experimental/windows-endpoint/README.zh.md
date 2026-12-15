@@ -64,6 +64,8 @@ helper → host: stream frame { handle: 1, stream: stdout, eof: true, payload: "
 helper → host: exit frame { handle: 1, code: 0 }
 ```
 
+**AppContainer profile。** `appcontainer-profile.ensure` 与 `appcontainer-profile.release` 扩展请求按会话管理一个 Windows AppContainer profile：`{ id, op, sessionKey }` 创建或接管由会话键命名的 profile，并回复 `{ profile: { name, sid } }`；`release` 删除它并回复 `{ released }`。helper 在启动时清扫带 `dsh-ac-` 前缀的 profile，并在通道关闭时释放该通道准备的 profile。失败使用 `AppContainerProfileError`，其 code 指明失败的操作。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -110,7 +112,7 @@ handle 由 helper 分配，只在其产生的连接上有意义。结算后的 h
 - **Job 分配发生在进程创建之后**——进程先启动，helper 随后把它放进 Job；该窗口内创建的子孙进程会留在 Job 之外，从而躲过 kill。仓库的普通 Windows 运行器用挂起创建消除了这个窗口；要做到同样效果，helper 需要在内部使用 `CreateProcess` 及其管道，而不是 Node 的 spawn。实践上进程启动远长于这次分配。
 - **命令行被切分而非原样透传**——helper 应用 `CommandLineToArgvW` 规则，并让 Node 重新给每个参数加引号，因为 Node 的 Windows spawn 无法重现可执行路径含空格的原样命令行。引号仍归 host：同一个参数表到达子进程。会检查原始 `GetCommandLineW` 文本的程序看到的是规范化形式。
 - **单 host、静态对称密钥**——一个对称密钥双向认证双方，没有前向保密，轮换靠修改 helper 文件与 host 配置。第二个 host、按 host 审计或轮换需求会把端点升级为 mTLS。
-- **没有 confinement**——传输层不携带沙箱原语；端点以连接用户身份运行，confinement 延后为后续线上原语。
+- **命令没有 confinement**——helper 管理 AppContainer profile，但 `spawn` 仍以连接用户身份启动进程；把进程启动到 profile 中延后为后续线上原语。
 - **不重连、不重放**——连接丢失会结算它承载的每个进程。恢复是 provider 的职责，因为重放一次 `spawn` 会再启动一个进程。
 - **Job ABI 面向 64 位 Windows**——扩展限制记录与 handle 宽度覆盖仓库当前的 Windows 目标；另一种指针宽度需要重新评审绑定表。
 

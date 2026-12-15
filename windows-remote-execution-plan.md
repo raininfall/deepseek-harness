@@ -249,7 +249,7 @@ stop, and an earlier item's failure changes the shape of the later ones.
 | # | Work | Est. | Gate after it |
 | --- | --- | --- | --- |
 | 1 | Stage 0 probe: FFI `CreateProcess` into an AppContainer profile; assert start, granted-read, denied-write, child-token inheritance | 1d | **Done 2026-12-15 — all four assertions hold from the SSH/helper context; see "Stage 0 result".** |
-| 2 | Profile lifecycle: create per session, `DeleteAppContainerProfile` on close, startup sweep of orphans | 0.5d | A session that is interrupted still leaves no profile behind |
+| 2 | Profile lifecycle: create per session, `DeleteAppContainerProfile` on close, startup sweep of orphans | 0.5d | **Implemented 2026-12-15 — helper-side `appcontainer-profile.*` extension, channel-close release, startup `dsh-ac-` sweep, unit tests with 100% coverage; live driver scenario is item 7.** |
 | 3 | `AppContainerFileSystemSandbox` implementing `SandboxProvider`; policy-to-ACL translation | 2d | `confine` returns an argv, `supports` answers correctly, `ConfineError` codes reused |
 | 4 | Wire into `dsh-shell`'s confine decision; remote vs local selection | 1d | A confined remote command and a confined local command produce equivalent tool reports |
 | 5 | Re-run the `p53` assertions through the real provider: workspace writes, reads, and child-process access under confinement | 0.5d (was 1d; the NFS question is closed — the workspace is local NTFS) | The remote workflow that exists today still completes inside a confined session |

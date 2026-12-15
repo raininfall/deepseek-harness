@@ -64,6 +64,8 @@ helper → host: stream frame { handle: 1, stream: stdout, eof: true, payload: "
 helper → host: exit frame { handle: 1, code: 0 }
 ```
 
+**AppContainer profiles.** The `appcontainer-profile.ensure` and `appcontainer-profile.release` extension requests manage one Windows AppContainer profile per session: `{ id, op, sessionKey }` creates or adopts the profile named from the session key and answers `{ profile: { name, sid } }`, while `release` deletes it and answers `{ released }`. The helper sweeps profiles carrying the `dsh-ac-` prefix at startup and releases the profiles a channel prepared when that channel closes. Failures use `AppContainerProfileError` with a code naming the failed operation.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -110,7 +112,7 @@ Handles are assigned by the helper and are meaningful only on the connection tha
 - **Job assignment follows process creation** — the process starts before the helper places it in its Job, so a descendant created in that window would stay outside the Job and survive a kill. The repository's ordinary Windows runner avoids the window with a suspended create; doing the same here needs `CreateProcess` and its pipes inside the helper instead of Node's spawn. Process startup is far longer than the assignment in practice.
 - **The command line is split, not passed through verbatim** — the helper applies the `CommandLineToArgvW` rules and lets Node re-quote each argument, because Node's Windows spawn cannot reproduce a command line whose executable path contains spaces. The host still owns quoting: the same argument vector reaches the child. A program that inspects its raw `GetCommandLineW` text will see the normalized form.
 - **One symmetric static secret** — one secret authenticates both directions, has no forward secrecy, and rotates by editing the helper's file and the host configuration. A second host, per-host audit, or rotation requirement moves the endpoint to mTLS.
-- **No confinement** — the transport carries no sandbox primitive; the endpoint runs as the connecting user, and confinement is deferred to a later wire primitive.
+- **No command confinement** — the helper manages AppContainer profiles, but `spawn` still starts processes as the connecting user; launching a process into a profile is deferred to a later wire primitive.
 - **No reconnect or replay** — a lost connection settles every process it carried. Recovery is the provider's province, because a replayed `spawn` would run a second process.
 - **Job ABI is 64-bit Windows** — the extended limit record and handle widths cover the repository's current Windows targets; another pointer width requires reviewing the binding table.
 

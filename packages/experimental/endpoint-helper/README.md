@@ -118,6 +118,8 @@ Put the secret into the `@deepseek-ai/dsh-endpoint` configuration on the harness
 
 The providers declare `inject = ['endpoint']`, so the shared channel opens on their first use. See [Endpoint connection](../endpoint/README.md) for the connection settings, [Endpoint filesystem](../fs-endpoint/README.md) for the allowed roots, and [PowerShell endpoint executor](../pwsh-endpoint/README.md) for the shell provider.
 
+On Windows the helper also owns AppContainer profile lifecycle: startup sweeps every profile whose name starts with `dsh-ac-`, each channel serves the `appcontainer-profile.ensure` and `appcontainer-profile.release` request family, and closing the helper deletes the live profiles it still tracks. Sweep and cleanup failures are logged without stopping the listener or the close sequence.
+
 ### Network exposure
 
 `--bind` defaults to `127.0.0.1`, so the helper accepts connections from the Windows machine only. The pre-shared key is the only authentication: there is no certificate, no forward secrecy, and one secret authorizes one host. Reach the helper through a tunnel from the harness host instead of binding a network address:

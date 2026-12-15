@@ -19,7 +19,9 @@ import { createFileSystemExtension } from '@deepseek-ai/dsh-fs-endpoint/helper'
 import { createSubprocessExtension } from '@deepseek-ai/dsh-subprocess-endpoint/helper'
 import { environmentWithRipgrep, resolveRipgrepDirectory } from './ripgrep.ts'
 import {
+  AppContainerProfileManager,
   attachEndpointHelper,
+  createAppContainerProfileExtension,
   EndpointTransportError,
   listenEndpointServer,
   type EndpointChannel,
@@ -90,6 +92,17 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
   log(ripgrepDirectory === undefined
     ? 'ripgrep: packaged binary not installed; name ripgrepPath for remote searches'
     : `ripgrep: ${ripgrepDirectory}`)
+  // AppContainer profiles are a Windows-only resource. One manager owns every channel's profiles
+  // so a helper restart can sweep what a previous process left behind.
+  const profiles = process.platform === 'win32' ? new AppContainerProfileManager() : undefined
+  if (profiles !== undefined) {
+    try {
+      const removed = profiles.sweepOrphans()
+      if (removed.length > 0) log(`appcontainer: removed ${String(removed.length)} orphan profile(s)`)
+    } catch (error) {
+      log(`appcontainer: orphan profile sweep failed: ${errorMessage(error)}`)
+    }
+  }
   const helpers = new Set<EndpointHelper>()
   const channels = new Set<EndpointChannel>()
   // The TLS server reports the peer address before it invokes the connection callback, so this
@@ -106,6 +119,7 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
       extensions: [
         createFileSystemExtension(options.cwd === undefined ? {} : { cwd: options.cwd }),
         createSubprocessExtension(subprocessEnv === undefined ? {} : { env: subprocessEnv }),
+        ...profiles === undefined ? [] : [createAppContainerProfileExtension({ manager: profiles })],
       ],
     }, options.internals)
     helpers.add(helper)
@@ -141,6 +155,13 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
     closing = (async () => {
       for (const helper of [...helpers]) helper.dispose()
       helpers.clear()
+      if (profiles !== undefined) {
+        try {
+          profiles.dispose()
+        } catch (error) {
+          log(`appcontainer: profile cleanup failed: ${errorMessage(error)}`)
+        }
+      }
       await Promise.all([...channels].map(async (channel) => { await channel.close() }))
       channels.clear()
       // The listener's own close stops accepting and closes any channel this set no longer holds.

@@ -118,6 +118,8 @@ node lib\bin.js --port 3082
 
 这些 provider 声明 `inject = ['endpoint']`，因此共享通道在首次使用时打开。连接设置见[端点连接](../endpoint/README.zh.md)，allowed roots 见[端点文件系统](../fs-endpoint/README.zh.md)，shell provider 见[PowerShell 端点执行器](../pwsh-endpoint/README.zh.md)。
 
+在 Windows 上，helper 还负责 AppContainer profile 生命周期：启动时清扫名称以 `dsh-ac-` 开头的每个 profile，每条通道提供 `appcontainer-profile.ensure` 与 `appcontainer-profile.release` 请求族，关闭 helper 时删除它仍跟踪的存活 profile。清扫与清理失败只记录日志，不会停止监听器或关闭流程。
+
 ### 网络暴露
 
 `--bind` 默认为 `127.0.0.1`，因此 helper 只接受来自该 Windows 机器的连接。预共享密钥是唯一的认证手段：没有证书、没有前向保密，一个 secret 只授权一台宿主机。从宿主机通过隧道访问 helper，而不要绑定网络地址：
@@ -182,7 +184,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 <a id="known-limitations-and-deferred-work"></a>
 
 - **单个静态对称 secret** —— 一个 secret 双向认证、没有前向保密，轮换方式是删除文件并更新宿主机配置。第二台宿主机、按宿主机审计或自动轮换会推动端点转向 mTLS。
-- **没有 confinement** —— helper 以部署账户的权限运行，不携带任何沙箱原语。Allowed roots 在 provider 侧限制模型提供的文件系统路径；shell 执行器跑的命令仍能触达该账户可达的一切。
+- **命令没有 confinement** —— helper 以部署账户的权限运行，AppContainer profile 只作为状态管理；shell 执行器跑的命令仍能触达该账户可达的一切。Allowed roots 在 provider 侧限制模型提供的文件系统路径。
 - **Windows ACL 不可携带** —— 把 secret 文件复制到另一个账户或另一台机器不会带上该限制。在目标机器上运行一次 helper，或重新执行 `icacls`。
 - **Koffi 需手工安装** —— 打包产物没有它也能启动，但第一次 `spawn` 需要 `lib/bin.js` 旁边的 `node_modules/koffi`；helper 不负责安装或修复它。
 - **ripgrep 需手工安装** —— helper 只把 npm 安装的 `@vscode/ripgrep` 加入子进程 `PATH`；没有它时远端搜索必须显式给出 `ripgrepPath`。
