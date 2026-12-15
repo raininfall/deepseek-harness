@@ -8,7 +8,7 @@ The Windows endpoint lets a Harness host keep the model, the Session log, and th
 
 One TLS 1.2 connection carries `[type][bodyLength][body]` frames. `PSK-AES256-GCM-SHA384` is the only admitted cipher, so a peer without the 256-bit pre-shared key fails the handshake and no unauthenticated fallback exists. The secret is symmetric and static: it authenticates both directions, has no forward secrecy, and supports one authorized host with manual rotation. A second host, per-host audit, or rotation requirement moves the endpoint to mTLS.
 
-The helper runs as the connecting Windows user. No sandbox primitive exists on the wire; real confinement is the Windows ACL restricted-token sandbox applied on the remote machine. Provider-side allowed roots fence model-supplied filesystem paths, but a command the shell executor runs can still reach whatever that user can reach.
+The helper runs as the connecting Windows user. The helper manages AppContainer profiles per session, but the process primitives carry no confinement: a command the shell executor runs still reaches whatever that user can reach. Provider-side allowed roots fence model-supplied filesystem paths.
 
 ## Frames and primitives
 

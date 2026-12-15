@@ -28,9 +28,23 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 **Executor：pwsh。** host 拼好 `pwsh -NoLogo -NoProfile -NonInteractive -Command "<cmd>"`——等价于 `bash-local` 拼 `bash -c`——并发送完整命令行。helper 在启动前按 `CommandLineToArgvW` 规则切分该行：Node 的 Windows spawn 会不加引号地追加可执行文件 token，含空格的程序路径无法原样传递。引号仍归 host，因为同一个参数表到达子进程。`cmd` 延后。
 
-**Confinement 延后——这是现实风险，不是中性观察。** 线上没有 `confine` 原语，端点的 `pwsh` executor 只透传请求里的 sandbox policy 而不执行它。远端 executor 以连接用户的完整 token 运行：每一次远端写入、每一个远端进程，只受该 Windows 账户可达范围的限制。
+**Confinement 延后——这是现实风险，不是中性观察。** 线上没有 `confine` 原语，端点的 `pwsh` executor 只透传请求里的 sandbox policy 而不执行它。远端 executor 以连接用户的完整 token 运行：每一次远端写入、每一个远端进程，只受该 Windows 账户可达范围的限制。关闭这一缺口的 AppContainer provider 所需的实测要求见下节「远端命令约束」。
 
 **认证：PSK 走 `node:tls` 的 `pskCallback`。** helper 首跑生成 256-bit secret 并写入 ACL 收紧的私有文件；用户把它放进 host 配置字段，对应 POSIX helper 的 deployment-owned `helperHash`。不匹配即 TLS 握手失败，无未认证降级。复用仓库已证明的 [SSH 流安全选项](../../../../packages/ssh/ssh/src/stream-security.ts)。
+
+### 远端命令约束
+
+helper 拥有 AppContainer profile 的生命周期：`appcontainer-profile.ensure` 创建或接管按 session key 命名的 profile，`appcontainer-profile.release` 删除它，helper 在启动时清扫所有 `dsh-ac-` 前缀的 profile，通道关闭时释放该通道准备的 profile。约束远端 shell 命令的 provider 尚未构建，端点仍以连接用户的完整 token 运行每条命令。
+
+实测的启动路径是受支持的进程属性路径。`CreateProcessW` 使用 `EXTENDED_STARTUPINFO_PRESENT` 与一份属性列表，其中携带 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`（`0x00020009`），其值是指向该 profile SID 的一个 `SECURITY_CAPABILITIES` 的指针；`user32!CreateProcessForAppContainer` 是私有 API，不使用。在 x64 上 `SECURITY_CAPABILITIES` 为 24 字节，属性值是指向它的 8 字节指针，`STARTUPINFOEXW` 为 112 字节且 `lpAttributeList` 位于偏移 104。`STARTUPINFO` 到 `hStdError` 为止；在它后面追加指针会移动 `cb` 与属性指针的位置，启动会以未约束状态成功。把 `SECURITY_CAPABILITIES` 传给 `PROC_THREAD_ATTRIBUTE_JOB_LIST`（`0x0002000D`）会以 `ERROR_INVALID_HANDLE` 失败。
+
+实测的策略映射是：`workspace-write` 在 workspace root 上授予 Modify 加执行，`read-only` 在该处授予读加执行，其余没有授权的路径一律拒绝。workspace 是本地 NTFS，因为 `setup-nfs.ps1` 把 `C:\projects` 导出给 Mac，Windows 进程不经过重定向器。受约束的子进程没有环境读取权限：runner 预先授予 shell 在命令运行前就要读取的文件（启动时读取 `C:\Windows\System32\drivers\etc\hosts`）并在应用后回读每个 ACE，因为缺失的授权表现为不透明的启动失败而不是拒绝。交给受约束子进程的输出捕获句柄使用 `FILE_SHARE_READ | FILE_SHARE_WRITE`，因为子进程不能删除父进程的文件。受约束的 PowerShell 会向 stdout 写一行启动输出 `Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.`；provider 会去掉或标注它。
+
+实测的子进程环境以启动用户主 token 上的 `CreateEnvironmentBlock(token, NULL, FALSE)` 为起点，并以 `CREATE_UNICODE_ENVIRONMENT` 传入排序后的 UTF-16 覆盖块。`LOCALAPPDATA` 必须存在，否则 `CreateProcessW` 以 `ERROR_ENVVAR_NOT_FOUND` 失败；Windows 把子进程的 `LOCALAPPDATA` 重定向到 `<LOCALAPPDATA>\Packages\<profile>\AC`，把 `TEMP` 重定向到该目录的 `Temp`，provider 在启动前创建它。provider 发布自己的 scratch 变量而不是信任 `TEMP`，并把 `LOCALAPPDATA` 指向一个 profile 授权包含 Modify 的目录。
+
+命令的二进制与仓库祖先链必须对容器可读。带 `<root>\bin\git.exe` 与 `<root>\.portable` 标记的可移植 Git 目录树会通过 `libexec` 与 `share` 自行定位；装在其他位置的安装需要显式设置 `GIT_EXEC_PATH` 与 `GIT_TEMPLATE_DIR`，并且仍会为 `gitattributes` 发警告。向上查找 `.git` 会对每个祖先执行 stat，被拒绝时直接硬失败：仓库位于 `C:\projects` 下可行，因为 `C:\` 与 `C:\projects` 授予 ALL APPLICATION PACKAGES 读权限，而 `C:\Users\<name>` 与 `C:\ProgramData` 缺少该 ACE，且从部署账户无法写入它们的 DACL。`GIT_CEILING_DIRECTORIES` 在 Windows 上不可用，因为它的 `:` 分隔符会切开盘符。受约束的 `node <file>` 需要 `--preserve-symlinks-main`；普通 `node <file>` 在 `lstat 'C:\'` 上以 `EPERM` 失败，而 `node -e` 与 `node --preserve-symlinks-main <file>` 都能运行。
+
+约束只覆盖文件效果。网络出口与注册表写入不在模式词汇之内；AppContainer 以后可以通过能力 SID（出口用 `internetClientServer`，回环用 loopback 能力）与注册表授权加入它们。transport、线上协议、文件系统 provider 与 subprocess provider 都不变：受约束的命令从 helper 的视角仍是一个在本地 spawn 的进程，provider 位于 `confine` seam。
 
 ### 线上协议
 
@@ -92,7 +106,7 @@ Session 的工作目录就是远端 workspace 路径，因此凡是校验或比�
 
 PSK 对称且静态：一个 secret 双向认证、无前向保密、单授权 host、轮换靠手动。这是单 host 部署接受的取舍；第二个 host、按 host 审计或轮换需求出现时触发升 mTLS。
 
-Confinement 延后，这是端点最尖锐的一面：allowed roots 约束模型提供的 `ctx.fs` 路径，但远端 shell 执行的命令能触达连接账户可达的一切，而且端点工具的结果不会告诉读者这条命令未经约束。设计方向是在 `confine` seam 上提供一个 AppContainer 提供方——复用本地 shell executor 已在调用的 `sandbox.confine(argv, policy, signal)`——并以真实探测为前置分阶段构建。[Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)是它必须协调的前置事实：那条已上线的路径刻意选了写受限令牌而非 AppContainer，因为 AppContainer 令牌没有环境读取权限，子进程读的每个路径都要预先授权；远端命令场景恰好反转了这个前提（授权 workspace 读写、拒绝其余）。2026-12-15 在验收机上的一次探测已确定这两个悬而未决的问题：受支持的 attribute-list 启动路线能在 helper 自身的非提权进程上下文中把进程启动进一个新建 profile；该子进程只在其 SID 被授权处可写，它派生的孙进程仍被拒绝；这些授权就是本地 NTFS 普通 ACL，因为 `setup-nfs.ps1` 是把 Windows 上的 workspace 导出给 Mac，而不是在这里挂载网络共享。尚未构建的是提供方本身：它必须预先授权 shell 启动前就要读取的文件，并去掉受限 PowerShell 写到 stdout 的那行启动噪声。若在其他部署中按 profile 约束确实不可用，退路是给 helper 一个专用的低权限账户——按账户约束，而非按 profile 约束。
+Confinement 延后，这是端点最尖锐的一面：allowed roots 约束模型提供的 `ctx.fs` 路径，但远端 shell 执行的命令能触达连接账户可达的一切，而且端点工具的结果不会告诉读者这条命令未经约束。「远端命令约束」一节记录了 AppContainer provider 的实测启动路径、策略授权与环境约束；[Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)是它必须协调的前置事实，因为那条已上线路径出于自身需求选择了写受限令牌而非 AppContainer。若在其他部署中按 profile 约束确实不可用，退路是给 helper 一个专用的低权限账户——按账户约束，而非按 profile 约束。
 
 **监督是每账户的计划任务。** `dsh-endpoint-helper --install-service` 注册一条 Task Scheduler 记录，其时间触发器以 `IgnoreNew` 每五分钟重复一次，并以安装账户的交互令牌、按注册时的监听设置运行 helper。重复本身就是恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。注册保持免提权，因为登录触发器会被拒绝给中等完整性调用方，这也是触发器改成重复的原因；因此任务只在该账户的会话中运行，验收也没有实测注销或重新登录。
 
@@ -108,6 +122,10 @@ Confinement 延后，这是端点最尖锐的一面：allowed roots 约束模型
 
 单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 对继承环境的清洗（形似凭据的名字与 `DSH_*` 名字被剔除、显式条目保留、且与 `dsh-subprocess` 公布的清洗定义一致）、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
 
+2026-12-15 在验收机上的一次探测确认了受支持的 attribute-list 启动：新建的每会话 profile 从 helper 自身的非提权进程上下文中启动子进程，子进程只在 SID 被授予的位置读写，授权之外的写入被拒绝而同一启动器的未约束对照成功，孙进程 PowerShell 继承同样的拒绝。容器内 `ping` 失败，因为没有授予网络能力 SID。
+
+AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tests/appcontainer-profile.spec.ts`（每会话复用、按派生 SID 接管、创建、SID 派生与绑定失败、释放与删除失败重试、遗留 profile 清扫、dispose、请求校验、扩展归属）与 `packages/experimental/endpoint-helper/tests/appcontainer-wiring.spec.ts`（启动清扫、扩展挂载、清扫与清理失败的日志）钉住。
+
 `fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建。验收驱动的 `fs-mkdir` 场景经 browse 后端新建一个目录，用远端 `Test-Path -PathType Container` 确认远端把它报告为目录，并在重复同一新建时收到 `directory-exists`。
 
 `dsh-endpoint-helper --install-service` 在 N403060 上从路径含空格的部署目录中免提权完成注册：action 行给 helper 入口与 secret 路径都加了引号，触发器的首次启动在 18:33:43 把 helper 拉起到 `3082`，一秒后被结束的 helper 在下一次重复（18:38:39，实测 18:38:46，新的进程号）重新监听，`--uninstall-service` 删除该任务。同一台机器拒绝给该账户登录触发器的任务，并且在失败重启策略下从不重试失败的 action，因此任务使用重复触发器且不携带重启策略。
@@ -118,4 +136,4 @@ Confinement 延后，这是端点最尖锐的一面：allowed roots 约束模型
 
 ## 延后项
 
-`cmd` executor、`confine` 线上原语、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。
+`cmd` executor、基于 AppContainer 的 `confine` 实现与其 live 驱动场景、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。

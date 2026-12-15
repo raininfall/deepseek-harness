@@ -256,7 +256,7 @@ stop, and an earlier item's failure changes the shape of the later ones.
 | 6 | Presentation: remote and confined states visible in the tool result and the session UI; the note's Boundary rewritten to say plainly that local tools stay mounted | 1d | User can tell from one screen whether a command ran remote, and whether it ran confined |
 | 7 | Driver scenarios: `confine-denied`, `confine-allowed`, `confine-child`, `profile-sweep` added to the 14 existing | 0.5d | `pnpm run verify:windows-endpoint` passes against the live machine |
 | 8 | Tests for the new code paths | 0.5d | — |
-| 9 | Rewrite the design note: what is delivered, the decision on local tools, the confinement design, and the corrections above | 0.5d | — |
+| 9 | Rewrite the design note: what is delivered, the decision on local tools, the confinement design, and the corrections above | 0.5d | **Done 2026-12-15 — design note, Chinese counterpart, and endpoint subsystem page updated.** |
 
 ~7.5 person-days of build, plus a day of review at each gate; item 1 was the one that decides whether the rest
 exists, and it passed. **Batch A** = item 1, alone, is complete. **Batch B** = items 2-6 can be dispatched together

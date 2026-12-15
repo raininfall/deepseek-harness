@@ -8,7 +8,7 @@ Windows 端点让 Harness 宿主机保留模型、Session 日志与模型可见�
 
 一条 TLS 1.2 连接承载 `[type][bodyLength][body]` 帧。`PSK-AES256-GCM-SHA384` 是唯一允许的密码套件，因此没有 256 位预共享密钥的对端无法完成握手，也不存在未认证的降级路径。secret 是对称且静态的：它双向认证，没有前向保密，支持单个授权 host 并靠手动轮换。第二个 host、按 host 审计或轮换需求会推动端点升级为 mTLS。
 
-helper 以连接用户的 Windows 身份运行。线上没有沙箱原语；真正的隔离是在远端机器上应用的 Windows ACL 受限令牌沙箱。Provider 侧的 allowed roots 限制模型提供的文件系统路径，但 shell executor 运行的一条命令仍能触达该用户可达的一切。
+helper 以连接用户的 Windows 身份运行。helper 按会话管理 AppContainer profile，但进程原语不携带约束：shell executor 运行的命令仍能触达该用户可达的一切。Provider 侧的 allowed roots 限制模型提供的文件系统路径。
 
 ## 帧与原语
 
