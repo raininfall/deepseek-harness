@@ -80,6 +80,19 @@ describe('dsh-endpoint-helper command', () => {
     expect(captured.err.join('')).toContain('1 to 65535')
   })
 
+  it('routes the private AppContainer runner flag to the confinement runner', async () => {
+    const captured = captureOutput()
+    let code: number
+    try {
+      code = await main(['--appcontainer-runner'])
+    } finally {
+      captured.restore()
+    }
+    expect(code).toBe(127)
+    expect(captured.err.join('')).toContain('dsh-appcontainer-run:')
+    expect(captured.out).toEqual([])
+  })
+
   it.skipIf(process.platform === 'win32')('rejects service registration before creating a secret', async () => {
     const directory = temporaryDirectory()
     const secretFile = join(directory, 'secret')

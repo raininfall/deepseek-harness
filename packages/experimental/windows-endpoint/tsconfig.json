@@ -12,6 +12,15 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../sandbox/sandbox"
+    },
+    {
+      "path": "../../subprocess/win32-process"
+    },
+    {
       "path": "../../util/brand"
     },
     {

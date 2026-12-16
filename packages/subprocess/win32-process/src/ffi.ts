@@ -128,6 +128,66 @@ export interface CurrentTokenProcessBindings extends Win32ProcessBindings {
   uvGetOsfhandle(fileDescriptor: number): NativePtr | null
 }
 
+/** Ordinary process primitives plus the process-attribute calls for an AppContainer launch. */
+export interface AppContainerProcessBindings extends CurrentTokenProcessBindings {
+  /**
+   * Create a process whose STARTUPINFOEXW carries a process attribute list.
+   * @returns nonzero on success.
+   */
+  createProcessExW(
+    applicationName: string | null,
+    commandLine: string,
+    processAttributes: null,
+    threadAttributes: null,
+    inheritHandles: number,
+    creationFlags: number,
+    environment: Buffer | null,
+    currentDirectory: string | null,
+    startupInfo: NativePtr,
+    processInfo: NativePtr,
+  ): number
+  /**
+   * Initialize one process-attribute-list buffer.
+   * @param list - attribute list buffer, or null to query its required size.
+   * @param count - attribute entries the list will carry.
+   * @param flags - reserved, must be zero.
+   * @param size - receives the required buffer size.
+   * @returns nonzero on success.
+   */
+  initializeProcThreadAttributeList(list: NativePtr | null, count: number, flags: number, size: NativePtr): number
+  /**
+   * Add one value to an initialized process-attribute list.
+   * @returns nonzero on success.
+   */
+  updateProcThreadAttribute(
+    list: NativePtr,
+    flags: number,
+    attribute: number,
+    value: NativePtr,
+    size: number,
+    previous: NativePtr | null,
+    returnSize: NativePtr | null,
+  ): number
+  /**
+   * Release an initialized process-attribute list.
+   * @param list - list previously initialized with {@link initializeProcThreadAttributeList}.
+   */
+  deleteProcThreadAttributeList(list: NativePtr): void
+  /**
+   * Parse one string SID into a newly allocated binary SID.
+   * @param sid - SID in string form, such as `S-1-5-21-...`.
+   * @param out - pointer slot that receives the binary SID.
+   * @returns nonzero on success.
+   */
+  convertStringSidToSidW(sid: string, out: NativePtr): number
+  /**
+   * Release one Win32 allocation made by a LocalAlloc-based API.
+   * @param memory - allocation returned by Win32.
+   * @returns null on success.
+   */
+  localFree(memory: NativePtr): NativePtr
+}
+
 interface Win32Types {
   PVOID: Ptr
   PPVOID: Ptr
@@ -234,6 +294,32 @@ export function encodeStartupInfo(startupInfo: NativePtr, fields: StartupInfoInp
 }
 
 /**
+ * Allocate one zeroed STARTUPINFOEXW (x64: 112 bytes).
+ * @returns allocated struct pointer.
+ */
+export function allocStartupInfoEx(): NativePtr {
+  return requireKoffi().alloc('uint8', abi.STARTUPINFOEXW_SIZE) as NativePtr
+}
+
+/**
+ * Encode STARTUPINFOEXW's startup fields and its process-attribute-list pointer at their
+ * probe-verified x64 offsets. STARTUPINFOW stops at hStdError; the list pointer follows it.
+ * @param startupInfo - allocated STARTUPINFOEXW pointer.
+ * @param fields - startup fields required for inherited stdio.
+ * @param attributeList - initialized process attribute list.
+ */
+export function encodeStartupInfoEx(startupInfo: NativePtr, fields: StartupInfoInput, attributeList: NativePtr): void {
+  const koffi = requireKoffi()
+  koffi.encode(startupInfo, 0, 'uint32', abi.STARTUPINFOEXW_SIZE)
+  koffi.encode(startupInfo, abi.STARTUPINFOW_DWFLAGS_OFFSET, 'uint32', fields.dwFlags)
+  koffi.encode(startupInfo, abi.STARTUPINFOW_WSHOWWINDOW_OFFSET, 'uint16', fields.wShowWindow)
+  koffi.encode(startupInfo, abi.STARTUPINFOW_HSTD_INPUT_OFFSET, 'void *', fields.hStdInput)
+  koffi.encode(startupInfo, abi.STARTUPINFOW_HSTD_OUTPUT_OFFSET, 'void *', fields.hStdOutput)
+  koffi.encode(startupInfo, abi.STARTUPINFOW_HSTD_ERROR_OFFSET, 'void *', fields.hStdError)
+  koffi.encode(startupInfo, abi.STARTUPINFOEXW_ATTRIBUTE_LIST_OFFSET, 'void *', attributeList)
+}
+
+/**
  * Allocate a zeroed PROCESS_INFORMATION.
  * @returns allocated struct pointer.
  */
@@ -251,7 +337,7 @@ export function decodeProcessInfo(processInfo: NativePtr): ProcessInfoOutput {
 }
 
 let cachedContext: Win32BindingContext | undefined
-let cached: CurrentTokenProcessBindings | undefined
+let cached: AppContainerProcessBindings | undefined
 
 /* v8 ignore start -- exercised by native Windows ABI and sandbox jobs. */
 function bindingContext(): Win32BindingContext {
@@ -269,7 +355,7 @@ function bindingContext(): Win32BindingContext {
   return cachedContext
 }
 
-function bindings(): CurrentTokenProcessBindings {
+function bindings(): AppContainerProcessBindings {
   if (cached !== undefined) return cached
   const koffi = requireKoffi()
   const { PVOID, PPVOID, STARTUPINFOW, PROCESS_INFORMATION } = win32Types()
@@ -292,6 +378,18 @@ function bindings(): CurrentTokenProcessBindings {
       'str16', 'str16', PVOID, PVOID, 'int', 'uint32', PVOID, 'str16',
       koffi.pointer(STARTUPINFOW), koffi.pointer(PROCESS_INFORMATION),
     ]),
+    createProcessExW: bind(kernel32, 'CreateProcessW', 'int', [
+      'str16', 'str16', PVOID, PVOID, 'int', 'uint32', PVOID, 'str16', PVOID, PVOID,
+    ]),
+    convertStringSidToSidW: bind(advapi32, 'ConvertStringSidToSidW', 'int', ['str16', PPVOID]),
+    localFree: bind(kernel32, 'LocalFree', PVOID, [PVOID]),
+    initializeProcThreadAttributeList: bind(kernel32, 'InitializeProcThreadAttributeList', 'int', [
+      PVOID, 'int', 'uint32', PVOID,
+    ]),
+    updateProcThreadAttribute: bind(kernel32, 'UpdateProcThreadAttribute', 'int', [
+      PVOID, 'uint32', 'uint32', PVOID, 'size_t', PVOID, PVOID,
+    ]),
+    deleteProcThreadAttributeList: bind(kernel32, 'DeleteProcThreadAttributeList', 'void', [PVOID]),
     readFile: bind(kernel32, 'ReadFile', 'int', [PVOID, PVOID, 'uint32', koffi.pointer('uint32'), PVOID]),
     peekNamedPipe: bind(kernel32, 'PeekNamedPipe', 'int', [
       PVOID, PVOID, 'uint32', koffi.pointer('uint32'), koffi.pointer('uint32'), koffi.pointer('uint32'),
@@ -309,7 +407,7 @@ function bindings(): CurrentTokenProcessBindings {
     terminateJobObject: bind(kernel32, 'TerminateJobObject', 'int', [PVOID, 'uint32']),
     getStdHandle: bind(kernel32, 'GetStdHandle', PVOID, ['int']),
     uvGetOsfhandle: node.func('uv_get_osfhandle', PVOID, ['int']),
-  } as unknown as CurrentTokenProcessBindings
+  } as unknown as AppContainerProcessBindings
   return cached
 }
 
@@ -320,7 +418,7 @@ function bindings(): CurrentTokenProcessBindings {
  */
 export function extendWin32ProcessBindings<Extension extends object>(
   create: (context: Win32BindingContext) => Extension,
-): CurrentTokenProcessBindings & Extension {
+): AppContainerProcessBindings & Extension {
   return { ...bindings(), ...create(bindingContext()) }
 }
 

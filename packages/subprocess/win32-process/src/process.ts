@@ -6,16 +6,23 @@ import {
   allocProcessInfo,
   allocPtrSlot,
   allocStartupInfo,
+  allocStartupInfoEx,
   allocUint32,
   decodeProcessInfo,
   decodePtr,
   decodeUint32,
   encodeStartupInfo,
+  encodeStartupInfoEx,
   isNullPtr,
   throwLastError,
   throwWin32,
 } from './ffi.ts'
-import type { CurrentTokenProcessBindings, NativePtr, Win32ProcessBindings } from './ffi.ts'
+import type {
+  AppContainerProcessBindings,
+  CurrentTokenProcessBindings,
+  NativePtr,
+  Win32ProcessBindings,
+} from './ffi.ts'
 import { requireKoffi } from './koffi.ts'
 
 /**
@@ -80,12 +87,18 @@ interface ProcessSpawnOptions {
 
 /** Ordinary process creation inputs used by the local Win32 runner. */
 export interface CurrentTokenProcessSpawnOptions extends ProcessSpawnOptions {
-  /** Resolved executable path passed separately from the preserved argv entry. */
-  applicationName: string
+  /** Resolved executable path passed separately from the preserved argv entry; null resolves it from the command line. */
+  applicationName: string | null
   /** Complete target environment passed without mutating the runner. */
   env: Readonly<Record<string, string>>
   /** Runner CRT descriptors carrying target stdin, stdout, and stderr. */
   stdio: CurrentTokenStdioFileDescriptors
+}
+
+/** AppContainer process creation inputs: the ordinary runner plus the profile SID the child runs under. */
+export interface AppContainerProcessSpawnOptions extends CurrentTokenProcessSpawnOptions {
+  /** AppContainer profile SID from CreateAppContainerProfile or DeriveAppContainerSidFromAppContainerName. */
+  appContainerSid: NativePtr
 }
 
 /** Runner CRT descriptors whose OS handles become the target standard handles. */
@@ -411,6 +424,166 @@ function targetCarrierHandles(
   }
 }
 
+/** Native startup resources that must stay alive through CreateProcess and then be released. */
+interface StartupInfoResources {
+  readonly startupInfo: NativePtr
+  dispose(): void
+}
+
+/** Builds the startup info one launch family needs after the standard handles are resolved. */
+type StartupInfoBuilder = (stdio: ProcessStandardHandles) => StartupInfoResources
+
+/**
+ * Build the ordinary STARTUPINFOW launch resources, including Node's optional fd-7 carrier.
+ * @param api - active binding table.
+ * @returns a builder that allocates one startup block per launch.
+ */
+function prepareDefaultStartup(api: Win32ProcessBindings): StartupInfoBuilder {
+  return (stdio) => {
+    const controlBytes = stdio.control === undefined
+      ? undefined
+      : inheritedControlStdio(api, { ...stdio, control: stdio.control })
+    const controlBlock = controlBytes === undefined
+      ? undefined
+      : (() => {
+        const koffi = requireKoffi()
+        const pointer = koffi.alloc('uint8', controlBytes.length) as NativePtr
+        koffi.encode(pointer, 'uint8', controlBytes, controlBytes.length)
+        return { pointer, length: controlBytes.length }
+      })()
+    let startupInfo: NativePtr | undefined
+    try {
+      startupInfo = allocStartupInfo()
+      encodeStartupInfo(startupInfo, {
+        cb: abi.STARTUPINFOW_SIZE,
+        // Preserve console inheritance: CREATE_NO_WINDOW can fail restricted-token DLL initialization.
+        dwFlags: abi.STARTF_USESTDHANDLES | abi.STARTF_USESHOWWINDOW,
+        wShowWindow: abi.SW_HIDE,
+        hStdInput: stdio.stdin,
+        hStdOutput: stdio.stdout,
+        hStdError: stdio.stderr,
+        ...controlBlock === undefined ? {} : {
+          cbReserved2: controlBlock.length,
+          lpReserved2: controlBlock.pointer,
+        },
+      })
+      const pointer = startupInfo
+      startupInfo = undefined
+      return {
+        startupInfo: pointer,
+        dispose: () => {
+          freeNative(pointer)
+          freeNative(controlBlock?.pointer)
+        },
+      }
+    } catch (error) {
+      freeNative(startupInfo)
+      freeNative(controlBlock?.pointer)
+      throw error
+    }
+  }
+}
+
+/**
+ * Build the SECURITY_CAPABILITIES attribute list that launches a child in one AppContainer.
+ * The attribute value is a pointer to the 24-byte struct, not the struct inline.
+ * @param api - active binding table with the process-attribute calls.
+ * @param sid - AppContainer profile SID.
+ * @returns the initialized list, disposed with the list deletion and struct release.
+ */
+function prepareSecurityCapabilities(
+  api: AppContainerProcessBindings,
+  sid: NativePtr,
+): { readonly pointer: NativePtr; dispose(): void } {
+  const koffi = requireKoffi()
+  const sizeSlot = koffi.alloc('size_t', 1) as NativePtr
+  let list: NativePtr | undefined
+  let securityCapabilities: NativePtr | undefined
+  try {
+    // The query call fails with ERROR_INSUFFICIENT_BUFFER on success: only the size is read.
+    api.initializeProcThreadAttributeList(null, 1, 0, sizeSlot)
+    const size = Number(koffi.decode(sizeSlot, 'size_t'))
+    if (!Number.isFinite(size) || size <= 0) {
+      throw new Error(`InitializeProcThreadAttributeList reported an unusable list size: ${String(size)}`)
+    }
+    list = koffi.alloc('uint8', size) as NativePtr
+    if (api.initializeProcThreadAttributeList(list, 1, 0, sizeSlot) === 0) {
+      throwLastError(api, 'InitializeProcThreadAttributeList', 'AppContainer security capabilities')
+    }
+    securityCapabilities = koffi.alloc('uint8', abi.SECURITY_CAPABILITIES_SIZE) as NativePtr
+    koffi.encode(securityCapabilities, 0, 'void *', sid)
+    // Capabilities @8 stays null; CapabilityCount @16 and Reserved @20 stay zero.
+    if (api.updateProcThreadAttribute(
+      list,
+      0,
+      abi.PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+      securityCapabilities,
+      abi.SECURITY_CAPABILITIES_SIZE,
+      null,
+      null,
+    ) === 0) {
+      throwLastError(api, 'UpdateProcThreadAttribute', 'AppContainer security capabilities')
+    }
+    const pointer = list
+    list = undefined
+    const capabilities = securityCapabilities
+    securityCapabilities = undefined
+    return {
+      pointer,
+      dispose: () => {
+        api.deleteProcThreadAttributeList(pointer)
+        freeNative(capabilities)
+      },
+    }
+  } catch (error) {
+    freeNative(list)
+    freeNative(securityCapabilities)
+    throw error
+  } finally {
+    freeNative(sizeSlot)
+  }
+}
+
+/**
+ * Build the STARTUPINFOEXW launch resources that put one child in an AppContainer.
+ * @param api - active binding table with the process-attribute calls.
+ * @param sid - AppContainer profile SID.
+ * @returns a builder that allocates one extended startup block per launch.
+ */
+function prepareAppContainerStartup(api: AppContainerProcessBindings, sid: NativePtr): StartupInfoBuilder {
+  return (stdio) => {
+    if (stdio.control !== undefined) {
+      throw new Error('AppContainer launch does not support the inherited control descriptor')
+    }
+    const attributes = prepareSecurityCapabilities(api, sid)
+    let startupInfo: NativePtr | undefined
+    try {
+      startupInfo = allocStartupInfoEx()
+      encodeStartupInfoEx(startupInfo, {
+        cb: abi.STARTUPINFOEXW_SIZE,
+        dwFlags: abi.STARTF_USESTDHANDLES | abi.STARTF_USESHOWWINDOW,
+        wShowWindow: abi.SW_HIDE,
+        hStdInput: stdio.stdin,
+        hStdOutput: stdio.stdout,
+        hStdError: stdio.stderr,
+      }, attributes.pointer)
+      const pointer = startupInfo
+      startupInfo = undefined
+      return {
+        startupInfo: pointer,
+        dispose: () => {
+          freeNative(pointer)
+          attributes.dispose()
+        },
+      }
+    } catch (error) {
+      freeNative(startupInfo)
+      attributes.dispose()
+      throw error
+    }
+  }
+}
+
 /** Shared suspended-create, Job-assignment, and resume lifecycle. */
 function spawnJobProcess(
   api: Win32ProcessBindings,
@@ -418,12 +591,12 @@ function spawnJobProcess(
   resolveStdio: () => ProcessStandardHandles,
   createName: 'CreateProcessAsUserW' | 'CreateProcessW',
   create: (startupInfo: NativePtr, processInfo: NativePtr) => number,
+  prepareStartup: StartupInfoBuilder,
 ): SpawnedJobProcess {
   const job = createKillOnCloseJob(api)
   const enabled: NativePtr[] = []
-  let startupInfo: NativePtr | undefined
+  let prepared: StartupInfoResources | undefined
   let processInfo: NativePtr | undefined
-  let controlDescriptorBlock: { pointer: NativePtr; length: number } | undefined
   let created = 0
   let createFailureCode = 0
   try {
@@ -440,38 +613,16 @@ function spawnJobProcess(
       }
       enabled.push(handle)
     }
-    const controlBytes = stdio.control === undefined
-      ? undefined
-      : inheritedControlStdio(api, { ...stdio, control: stdio.control })
-    if (controlBytes !== undefined) {
-      const koffi = requireKoffi()
-      controlDescriptorBlock = { pointer: koffi.alloc('uint8', controlBytes.length) as NativePtr, length: controlBytes.length }
-      koffi.encode(controlDescriptorBlock.pointer, 'uint8', controlBytes, controlBytes.length)
-    }
-    startupInfo = allocStartupInfo()
-    encodeStartupInfo(startupInfo, {
-      cb: abi.STARTUPINFOW_SIZE,
-      // Preserve console inheritance: CREATE_NO_WINDOW can fail restricted-token DLL initialization.
-      dwFlags: abi.STARTF_USESTDHANDLES | abi.STARTF_USESHOWWINDOW,
-      wShowWindow: abi.SW_HIDE,
-      hStdInput: stdio.stdin,
-      hStdOutput: stdio.stdout,
-      hStdError: stdio.stderr,
-      ...controlDescriptorBlock === undefined ? {} : {
-        cbReserved2: controlDescriptorBlock.length,
-        lpReserved2: controlDescriptorBlock.pointer,
-      },
-    })
+    prepared = prepareStartup(stdio)
     processInfo = allocProcessInfo()
-    created = create(startupInfo, processInfo)
+    created = create(prepared.startupInfo, processInfo)
     if (created === 0) createFailureCode = api.getLastError()
   } catch (error) {
     freeNative(processInfo)
     api.closeHandle(job)
     throw error
   } finally {
-    freeNative(startupInfo)
-    freeNative(controlDescriptorBlock?.pointer)
+    prepared?.dispose()
     for (const handle of enabled) {
       // The runner spawns nothing else; cleanup failure must not mask the child.
       api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, 0)
@@ -542,7 +693,7 @@ export function spawnInheritedJobProcess(
       abi.CREATE_SUSPENDED,
       startupInfo,
       processInfo,
-    ))
+    ), prepareDefaultStartup(api))
 }
 
 /**
@@ -569,7 +720,34 @@ export function spawnCurrentTokenJobProcess(
       options.cwd,
       startupInfo,
       processInfo,
-    ))
+    ), prepareDefaultStartup(api))
+}
+
+/**
+ * Spawn an ordinary process suspended inside one AppContainer, assign its Job, then resume it.
+ * @param api - active binding table with the process-attribute calls.
+ * @param options - command, cwd, argv, target carrier descriptors, environment, and profile SID.
+ * @returns caller-owned process and Job handles after successful resume.
+ */
+export function spawnAppContainerJobProcess(
+  api: AppContainerProcessBindings,
+  options: AppContainerProcessSpawnOptions,
+): SpawnedJobProcess {
+  const commandLine = buildCommandLine(options.command, options.args)
+  const environment = encodeWindowsEnvironment(options.env)
+  return spawnJobProcess(api, options, () => targetCarrierHandles(api, options.stdio), 'CreateProcessW', (startupInfo, processInfo) =>
+    api.createProcessExW(
+      options.applicationName,
+      commandLine,
+      null,
+      null,
+      1,
+      abi.CREATE_SUSPENDED | abi.CREATE_UNICODE_ENVIRONMENT | abi.EXTENDED_STARTUPINFO_PRESENT,
+      environment,
+      options.cwd,
+      startupInfo,
+      processInfo,
+    ), prepareAppContainerStartup(api, options.appContainerSid))
 }
 
 /**

@@ -16,6 +16,10 @@ export const WAIT_TIMEOUT = 258
 export const CREATE_SUSPENDED = 0x4
 /** CreateProcess flag selecting a UTF-16 environment block. */
 export const CREATE_UNICODE_ENVIRONMENT = 0x400
+/** CreateProcess flag selecting the STARTUPINFOEXW layout with an attribute list. */
+export const EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+/** Process attribute carrying one SECURITY_CAPABILITIES block (AppContainer isolation). */
+export const PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
 /** GetStdHandle selector for standard input. */
 export const STD_INPUT_HANDLE = -10
 /** GetStdHandle selector for standard output. */
@@ -50,3 +54,23 @@ export const JOBOBJECT_EXTENDED_LIMIT_FLAGS_OFFSET = 16
 export const STARTUPINFOW_SIZE = 104
 /** x64 PROCESS_INFORMATION byte size verified by the native probe. */
 export const PROCESS_INFORMATION_SIZE = 24
+/** x64 STARTUPINFOEXW byte size verified by the native probe. */
+export const STARTUPINFOEXW_SIZE = 112
+/** Byte offset of STARTUPINFOEXW.lpAttributeList. */
+export const STARTUPINFOEXW_ATTRIBUTE_LIST_OFFSET = 104
+/** Byte offset of STARTUPINFOW.dwFlags. */
+export const STARTUPINFOW_DWFLAGS_OFFSET = 60
+/** Byte offset of STARTUPINFOW.wShowWindow. */
+export const STARTUPINFOW_WSHOWWINDOW_OFFSET = 64
+/** Byte offset of STARTUPINFOW.cbReserved2. */
+export const STARTUPINFOW_CBRESERVED2_OFFSET = 66
+/** Byte offset of STARTUPINFOW.lpReserved2. */
+export const STARTUPINFOW_LPRESERVED2_OFFSET = 72
+/** Byte offset of STARTUPINFOW.hStdInput. */
+export const STARTUPINFOW_HSTD_INPUT_OFFSET = 80
+/** Byte offset of STARTUPINFOW.hStdOutput. */
+export const STARTUPINFOW_HSTD_OUTPUT_OFFSET = 88
+/** Byte offset of STARTUPINFOW.hStdError. */
+export const STARTUPINFOW_HSTD_ERROR_OFFSET = 96
+/** x64 SECURITY_CAPABILITIES byte size verified by the native probe. */
+export const SECURITY_CAPABILITIES_SIZE = 24

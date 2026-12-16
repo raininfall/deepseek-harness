@@ -9,6 +9,9 @@ int wmain()
   P(sizeof(void*));
   P(sizeof(HANDLE));
   P(sizeof(STARTUPINFOW));
+  P(sizeof(STARTUPINFOEXW));
+  P(offsetof(STARTUPINFOEXW, lpAttributeList));
+  P(sizeof(SECURITY_CAPABILITIES));
   P(offsetof(STARTUPINFOW, dwFlags));
   P(offsetof(STARTUPINFOW, hStdInput));
   P(offsetof(STARTUPINFOW, hStdOutput));
@@ -40,9 +43,14 @@ int wmain()
   P(offsetof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION, BasicLimitInformation) + offsetof(JOBOBJECT_BASIC_LIMIT_INFORMATION, LimitFlags));
   P((int)JobObjectExtendedLimitInformation);
   P(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE);
+  P(EXTENDED_STARTUPINFO_PRESENT);
+  P(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES);
 
   static_assert(sizeof(STARTUPINFOW) == 104, "STARTUPINFOW size");
   static_assert(sizeof(PROCESS_INFORMATION) == 24, "PROCESS_INFORMATION size");
+  static_assert(sizeof(STARTUPINFOEXW) == 112, "STARTUPINFOEXW size");
+  static_assert(offsetof(STARTUPINFOEXW, lpAttributeList) == 104, "attribute list offset");
+  static_assert(sizeof(SECURITY_CAPABILITIES) == 24, "SECURITY_CAPABILITIES size");
   static_assert(sizeof(HANDLE) == 8, "HANDLE size");
   static_assert(CREATE_SUSPENDED == 0x4, "suspended process flag");
   static_assert(CREATE_UNICODE_ENVIRONMENT == 0x400, "Unicode environment flag");
@@ -57,6 +65,8 @@ int wmain()
   static_assert(sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION) == 144, "job extended limit size");
   static_assert(offsetof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION, BasicLimitInformation) + offsetof(JOBOBJECT_BASIC_LIMIT_INFORMATION, LimitFlags) == 16, "job LimitFlags offset");
   static_assert(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE == 0x2000, "kill on job close flag");
+  static_assert(EXTENDED_STARTUPINFO_PRESENT == 0x80000, "extended startup info flag");
+  static_assert(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES == 0x20009, "AppContainer attribute id");
   static_assert(JobObjectExtendedLimitInformation == 9, "extended limit class");
   printf("\nstatic_asserts passed\n");
   return 0;

@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-本包在 harness host 与 Windows 机器上的 helper 进程之间承载执行原语。它编码 `[type][length][body]` 帧，运行预共享密钥 TLS 1.2 通道，维护关联请求的 host 侧会话，并实现 helper 侧的 `spawn`、`read-stream` 与 `kill`：每个进程一个 kill-on-close Job Object，每条输出流一个独立且有界的 reader，拉取式输出与天然背压，每个结算的进程一帧 exit。helper 还会在进程原语之外分派扩展请求族，文件系统原语正是借此共享同一条通道。连接归 [`dsh-endpoint`](../endpoint/README.zh.md) 所有；[`dsh-pwsh-endpoint`](../pwsh-endpoint/README.zh.md) 与 [`dsh-fs-endpoint`](../fs-endpoint/README.zh.md) 是架在这套线上的 provider。
+本包在 harness host 与 Windows 机器上的 helper 进程之间承载执行原语。它编码 `[type][length][body]` 帧，运行预共享密钥 TLS 1.2 通道，维护 host 侧会话，并实现 helper 侧的 `spawn`、`read-stream` 与 `kill`：每个进程一个 kill-on-close Job Object，每条输出流一个独立且有界的 reader，拉取式输出与天然背压，每个结算的进程一帧 exit。扩展请求族共享这条通道；`./sandbox` 入口提供 AppContainer 的 `ctx.sandbox` provider。连接归 [`dsh-endpoint`](../endpoint/README.zh.md) 所有；[`dsh-pwsh-endpoint`](../pwsh-endpoint/README.zh.md) 与 [`dsh-fs-endpoint`](../fs-endpoint/README.zh.md) 是架在这套线上的 provider。
 
 ## 目录
 
@@ -66,6 +66,8 @@ helper → host: exit frame { handle: 1, code: 0 }
 
 **AppContainer profile。** `appcontainer-profile.ensure` 与 `appcontainer-profile.release` 扩展请求按会话管理一个 Windows AppContainer profile：`{ id, op, sessionKey }` 创建或接管由会话键命名的 profile，并回复 `{ profile: { name, sid } }`；`release` 删除它并回复 `{ released }`。helper 在启动时清扫带 `dsh-ac-` 前缀的 profile，并在通道关闭时释放该通道准备的 profile。失败使用 `AppContainerProfileError`，其 code 指明失败的操作。
 
+**AppContainer confinement。** `@deepseek-ai/dsh-windows-endpoint/sandbox` 导出 `AppContainerFileSystemSandbox`，它是给命令经由 Windows 端点执行的组合使用的 `ctx.sandbox` provider。它的 `confine` 用 `appcontainer-profile.ensure` 准备调用会话的 profile，然后返回参数表：以 helper 的私有首参 `--appcontainer-runner` 模式启动端点 helper，依次传入 `--profile-name`、`--profile-sid`、`--workspace`、`--mode`、`--scratch`、`--` 与被包装的参数表。`runnerCommand` 配置为启动已复制 helper bundle 的 Windows 参数前缀（provider 自己追加 runner 标志），`scratchRoot` 配置为一个已存在的 Windows 目录。runner 在 `workspace-write` 下为 workspace 与 scratch 授予 profile SID Modify，在 `read-only` 下授予读执行，准备位于 scratch 内的 `LOCALAPPDATA`，并以 `EXTENDED_STARTUPINFO_PRESENT` 与 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` 调用 `CreateProcessW` 启动子进程。runner 侧失败打印 `dsh-appcontainer-run: <detail>` 并以 127 退出；子进程绝不会在无约束状态下启动。hosts 文件等系统路径依赖其既有的 ALL APPLICATION PACKAGES 读取 ACE。Windows 进程约束会忽略额外可写根，网络出口与注册表写入不在模式词表范围内。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -112,7 +114,8 @@ handle 由 helper 分配，只在其产生的连接上有意义。结算后的 h
 - **Job 分配发生在进程创建之后**——进程先启动，helper 随后把它放进 Job；该窗口内创建的子孙进程会留在 Job 之外，从而躲过 kill。仓库的普通 Windows 运行器用挂起创建消除了这个窗口；要做到同样效果，helper 需要在内部使用 `CreateProcess` 及其管道，而不是 Node 的 spawn。实践上进程启动远长于这次分配。
 - **命令行被切分而非原样透传**——helper 应用 `CommandLineToArgvW` 规则，并让 Node 重新给每个参数加引号，因为 Node 的 Windows spawn 无法重现可执行路径含空格的原样命令行。引号仍归 host：同一个参数表到达子进程。会检查原始 `GetCommandLineW` 文本的程序看到的是规范化形式。
 - **单 host、静态对称密钥**——一个对称密钥双向认证双方，没有前向保密，轮换靠修改 helper 文件与 host 配置。第二个 host、按 host 审计或轮换需求会把端点升级为 mTLS。
-- **命令没有 confinement**——helper 管理 AppContainer profile，但 `spawn` 仍以连接用户身份启动进程；把进程启动到 profile 中延后为后续线上原语。
+- **端点 shell executor 尚未选择 confinement**——AppContainer provider 与 runner 已经可用，但 `dsh-pwsh-endpoint` 尚未挂载 sandbox provider 或向它请求参数表，因此它执行的命令仍以连接用户身份启动。
+- **AppContainer 文件约束的边界**——只应用 workspace、每 profile scratch 目录与 hosts 文件读取授权。网络出口与注册表写入不受约束；shell 在命令运行前需要的读取若没有 ACE 覆盖，会表现为不透明的启动失败；helper 删除 profile 时不会撤销 profile SID 的目录授权。
 - **不重连、不重放**——连接丢失会结算它承载的每个进程。恢复是 provider 的职责，因为重放一次 `spawn` 会再启动一个进程。
 - **Job ABI 面向 64 位 Windows**——扩展限制记录与 handle 宽度覆盖仓库当前的 Windows 目标；另一种指针宽度需要重新评审绑定表。
 

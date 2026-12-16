@@ -14,6 +14,7 @@ export {
   throwWin32,
 } from './ffi.ts'
 export type {
+  AppContainerProcessBindings,
   CurrentTokenProcessBindings,
   NativePtr,
   Win32ProcessBindings,
@@ -24,6 +25,7 @@ export {
   isJobEmpty,
   pollProcessExit,
   probeCurrentTokenJobSupport,
+  spawnAppContainerJobProcess,
   spawnInheritedJobProcess,
   spawnCurrentTokenJobProcess,
   spawnPipedProcess,
@@ -31,6 +33,7 @@ export {
   waitForProcessExit,
 } from './process.ts'
 export type {
+  AppContainerProcessSpawnOptions,
   CurrentTokenStdioFileDescriptors,
   CurrentTokenProcessSpawnOptions,
   SpawnedJobProcess,

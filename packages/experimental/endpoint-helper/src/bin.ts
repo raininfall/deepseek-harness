@@ -14,6 +14,7 @@ import { helperUsage, parseHelperArgs, type HelperArguments } from './args.ts'
 import { startEndpointHelper, type RunningEndpointHelper } from './index.ts'
 import { loadOrCreateSecret, type LoadOrCreateSecretResult } from './secret.ts'
 import { assertServiceSupported, installHelperService, serviceTaskFromEndpoint, uninstallHelperService } from './service.ts'
+import { APP_CONTAINER_RUNNER_FLAG, runAppContainerRunner } from '@deepseek-ai/dsh-windows-endpoint/runner'
 
 /** Write one line to standard output. */
 function print(line: string): void {
@@ -31,6 +32,7 @@ function report(line: string): void {
  * @returns the process exit code: 0 on success or help, 2 on a usage error, 1 on a startup failure.
  */
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv[0] === APP_CONTAINER_RUNNER_FLAG) return runAppContainerRunner(argv.slice(1))
   let args: HelperArguments
   try {
     args = parseHelperArgs(argv)

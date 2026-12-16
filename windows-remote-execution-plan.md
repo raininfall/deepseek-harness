@@ -161,11 +161,11 @@ assertions through the real provider.
 ### Two constraints Stage 1 must honor
 
 - **A confined child needs read grants for files it reads before your command runs.** The AppContainer token has no
-  ambient read, and `cmd.exe` reads `C:\Windows\System32\drivers\etc\hosts` during startup. Without that grant the
-  launch fails with a Windows error the provider cannot explain — the trap the source session spent most of its
-  time in. Pre-grant read on that file, expect to audit for further implicit reads (the `%LOCALAPPDATA%` case is
-  now measured — see the next section — and font-cache paths remain plausible), and read back every ACE after
-  `SetAccessControl` to confirm the grant landed before launching.
+  ambient read, and `cmd.exe` reads `C:\Windows\System32\drivers\etc\hosts` during startup. On the measured host that
+  file already grants ALL APPLICATION PACKAGES read, and the deployment account cannot edit its system ACL; a path
+  without a container-readable ACE still fails as a Windows error the provider cannot explain. Audit implicit reads
+  (the `%LOCALAPPDATA%` case is now measured — see the next section — and font-cache paths remain plausible) and read
+  back every ACE the runner applies to confirm the grant landed before launching.
 - **Grant write with execute, and share the capture handle.** Write needs `FileSystemRights.Write |
   FileSystemRights.ExecuteFile`, because execute on the directory ACE is what lets the container traverse into the
   grant. An output-capture handle handed to a confined child needs `FILE_SHARE_READ | FILE_SHARE_WRITE`; creating it
@@ -250,7 +250,7 @@ stop, and an earlier item's failure changes the shape of the later ones.
 | --- | --- | --- | --- |
 | 1 | Stage 0 probe: FFI `CreateProcess` into an AppContainer profile; assert start, granted-read, denied-write, child-token inheritance | 1d | **Done 2026-12-15 — all four assertions hold from the SSH/helper context; see "Stage 0 result".** |
 | 2 | Profile lifecycle: create per session, `DeleteAppContainerProfile` on close, startup sweep of orphans | 0.5d | **Implemented 2026-12-15 — helper-side `appcontainer-profile.*` extension, channel-close release, startup `dsh-ac-` sweep, unit tests with 100% coverage; live driver scenario is item 7.** |
-| 3 | `AppContainerFileSystemSandbox` implementing `SandboxProvider`; policy-to-ACL translation | 2d | `confine` returns an argv, `supports` answers correctly, `ConfineError` codes reused |
+| 3 | `AppContainerFileSystemSandbox` implementing `SandboxProvider`; policy-to-ACL translation | 2d | **Implemented 2026-12-16 — host provider and Windows runner in `dsh-windows-endpoint` (`/sandbox`, `/runner`), profile ensure over the endpoint, mode-to-ACL translation, unit tests with 100% coverage; the current seam exposes only `confine` and failures reuse `SandboxPreparationError`/`SandboxUnavailableError`. Remote-shell wiring and the live re-run remain items 4 and 5.** |
 | 4 | Wire into `dsh-shell`'s confine decision; remote vs local selection | 1d | A confined remote command and a confined local command produce equivalent tool reports |
 | 5 | Re-run the `p53` assertions through the real provider: workspace writes, reads, and child-process access under confinement | 0.5d (was 1d; the NFS question is closed — the workspace is local NTFS) | The remote workflow that exists today still completes inside a confined session |
 | 6 | Presentation: remote and confined states visible in the tool result and the session UI; the note's Boundary rewritten to say plainly that local tools stay mounted | 1d | User can tell from one screen whether a command ran remote, and whether it ran confined |

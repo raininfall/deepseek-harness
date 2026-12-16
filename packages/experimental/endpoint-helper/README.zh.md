@@ -43,13 +43,16 @@ kind: "package-library"
 | `--install-service` | 关闭 | 注册监督该 helper 的计划任务后退出 |
 | `--uninstall-service` | 关闭 | 删除该计划任务后退出 |
 | `--service-task-name <name>` | `dsh-endpoint-helper` | 两个 service 选项创建或删除的任务名 |
+| `--appcontainer-runner ...` | 关闭 | host 侧 AppContainer provider 用来执行一条受约束命令的私有首参模式；不支持人工使用 |
 | `--help` | — | 打印用法后以 0 退出 |
 
 ```text
 dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 ```
 
-同时接受 `--flag value` 与 `--flag=value` 两种写法；表格未列出的任何选项都会被拒绝，错误消息里带有该选项。SIGINT 与 SIGTERM 会关闭监听器与所有已打开的通道并以 0 退出，用法错误以 2 退出，启动失败会打印错误并以 1 退出。
+同时接受 `--flag value` 与 `--flag=value` 两种写法；表格未列出、且不是私有首参 `--appcontainer-runner` 的任何选项都会被拒绝，错误消息里带有该选项。SIGINT 与 SIGTERM 会关闭监听器与所有已打开的通道并以 0 退出，用法错误以 2 退出，启动失败会打印错误并以 1 退出。
+
+`--appcontainer-runner` 模式是 host 侧 `AppContainerFileSystemSandbox` provider 借助同一份已复制的 `lib/bin.js` bundle 驱动一条受约束命令的方式。它从后续参数读取 profile 名与 SID、策略模式、workspace、scratch 目录与被包装的参数表，授予 profile SID 的文件访问权限，并在该 profile 中启动子进程。runner 在子进程运行前失败时向标准错误打印 `dsh-appcontainer-run: <detail>` 并以 127 退出。
 
 成功启动时按顺序打印三类行：`secret file: <path>`、文件刚创建时的 `generated secret: <secret>`，以及 `listening on <bind>:<port>`。之后随客户端到达打印连接行。
 

@@ -2,10 +2,13 @@ import koffi from 'koffi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   drainPipe,
+  spawnAppContainerJobProcess,
+  spawnCurrentTokenJobProcess,
   spawnInheritedJobProcess,
   spawnPipedProcess,
   waitForProcessExit,
 } from '../src/index.ts'
+import type { AppContainerProcessBindings, CurrentTokenProcessBindings } from '../src/index.ts'
 import * as ffi from '../src/ffi.ts'
 import { processInformationType } from '../src/ffi.ts'
 import * as koffiLoader from '../src/koffi.ts'
@@ -75,6 +78,69 @@ describe('spawnInheritedJobProcess allocation cleanup', () => {
       token: 70n as NativePtr,
     })).toEqual({ pid: 1234, process: 60n, job: 50n })
     expect(free).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes the Job and resets inheritance when default startup allocation fails', () => {
+    const closeHandle = vi.fn(() => 1)
+    const setHandleInformation = vi.fn(() => 1)
+    const api = {
+      createJobObjectW: vi.fn(() => 50n),
+      setInformationJobObject: vi.fn(() => 1),
+      uvGetOsfhandle: vi.fn((fileDescriptor: number) => BigInt(100 + fileDescriptor)),
+      setHandleInformation,
+      closeHandle,
+      getLastError: vi.fn(() => 5),
+      formatMessageW: vi.fn(() => 0),
+    } as unknown as CurrentTokenProcessBindings
+    vi.mocked(ffi.allocStartupInfo).mockImplementationOnce(() => { throw new Error('startup allocation failed') })
+    expect(() => spawnCurrentTokenJobProcess(api, {
+      command: 'probe.exe',
+      applicationName: 'C:\\probe.exe',
+      args: [],
+      cwd: 'C:\\',
+      env: {},
+      stdio: { stdin: 4, stdout: 5, stderr: 6 },
+    })).toThrow('startup allocation failed')
+    expect(closeHandle).toHaveBeenCalledWith(50n)
+    for (const fileDescriptor of [4, 5, 6]) {
+      expect(setHandleInformation).toHaveBeenCalledWith(BigInt(100 + fileDescriptor), 1, 0)
+    }
+  })
+
+  it('releases security capabilities when extended startup allocation fails', () => {
+    const initialize = vi.fn((list: NativePtr | null, _count: number, _flags: number, sizeSlot: NativePtr) => {
+      if (list === null) {
+        koffi.encode(sizeSlot, 'size_t', 64)
+        return 0
+      }
+      return 1
+    })
+    const closeHandle = vi.fn(() => 1)
+    const deleteProcThreadAttributeList = vi.fn()
+    const api = {
+      createJobObjectW: vi.fn(() => 50n),
+      setInformationJobObject: vi.fn(() => 1),
+      uvGetOsfhandle: vi.fn((fileDescriptor: number) => BigInt(100 + fileDescriptor)),
+      setHandleInformation: vi.fn(() => 1),
+      closeHandle,
+      getLastError: vi.fn(() => 5),
+      formatMessageW: vi.fn(() => 0),
+      initializeProcThreadAttributeList: initialize,
+      updateProcThreadAttribute: vi.fn(() => 1),
+      deleteProcThreadAttributeList,
+    } as unknown as AppContainerProcessBindings
+    vi.mocked(ffi.allocStartupInfoEx).mockImplementationOnce(() => { throw new Error('extended startup allocation failed') })
+    expect(() => spawnAppContainerJobProcess(api, {
+      command: 'probe.exe',
+      applicationName: null,
+      args: [],
+      cwd: 'C:\\',
+      env: {},
+      stdio: { stdin: 4, stdout: 5, stderr: 6 },
+      appContainerSid: 0x1234n as NativePtr,
+    })).toThrow('extended startup allocation failed')
+    expect(deleteProcThreadAttributeList).toHaveBeenCalledOnce()
+    expect(closeHandle).toHaveBeenCalledWith(50n)
   })
 })
 

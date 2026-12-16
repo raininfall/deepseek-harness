@@ -8,7 +8,7 @@ Windows 端点让 Harness 宿主机保留模型、Session 日志与模型可见�
 
 一条 TLS 1.2 连接承载 `[type][bodyLength][body]` 帧。`PSK-AES256-GCM-SHA384` 是唯一允许的密码套件，因此没有 256 位预共享密钥的对端无法完成握手，也不存在未认证的降级路径。secret 是对称且静态的：它双向认证，没有前向保密，支持单个授权 host 并靠手动轮换。第二个 host、按 host 审计或轮换需求会推动端点升级为 mTLS。
 
-helper 以连接用户的 Windows 身份运行。helper 按会话管理 AppContainer profile，但进程原语不携带约束：shell executor 运行的命令仍能触达该用户可达的一切。Provider 侧的 allowed roots 限制模型提供的文件系统路径。
+helper 以连接用户的 Windows 身份运行。它按会话管理 AppContainer profile 并携带 AppContainer runner，但进程原语自身不携带约束：executor 未选择 sandbox provider 之前，命令仍以无约束状态运行。Provider 侧的 allowed roots 限制模型提供的文件系统路径。
 
 ## 帧与原语
 
@@ -16,7 +16,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 进程原语是 `spawn`、`read-stream` 与 `kill`。`spawn` 接收一条引号由 host 负责的完整命令行；helper 按 `CommandLineToArgvW` 规则切分，并把可执行文件放进 kill-on-close 的 Job Object。它的环境条目在 helper 清洗掉形似凭据的名字与 `DSH_*` 名字之后覆盖 helper 自身环境，值为 `null` 的条目会移除继承来的名字，使调用方能丢掉一项。输出是拉取而非推送：每条流有自己的有界 reader，因此写 stderr 的进程不会阻塞等待 stdout 的 host，停止拉取的 host 会阻塞进程而不是让 helper 内存增长。已结算的进程以 exit 帧到达，绝不作为 response error。标准输入在 spawn 时写入一次即关闭；请求不带标准输入时该描述符保持缺失而不是给一条空管道，因此会把标准输入当作数据源读取的命令找不到输入；既没有运行时写入原语，也没有终端原语。
 
-扩展在进程原语之外承载其他请求族。[`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.zh.md) 拥有 `fs.*` 族：解析、元数据、列目录、文本与字节读取、文本流、写入、编辑、补丁、删除、移动与新建目录。[`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.zh.md) 拥有 `subprocess.*` 族：在 helper 的 `PATH` 中查找可执行文件，以及该执行世界的平台与默认 shell。由 [`dsh-windows-endpoint`](../../packages/experimental/windows-endpoint/README.zh.md) 承载的 helper 侧 AppContainer profile 族拥有 `appcontainer-profile.ensure` 与 `appcontainer-profile.release`，按会话管理 Windows profile：helper 在启动时清扫带 `dsh-ac-` 前缀的 profile，在通道关闭时释放该通道准备的 profile，并在 helper 停止时删除仍存活的 profile。
+扩展在进程原语之外承载其他请求族。[`dsh-fs-endpoint`](../../packages/experimental/fs-endpoint/README.zh.md) 拥有 `fs.*` 族：解析、元数据、列目录、文本与字节读取、文本流、写入、编辑、补丁、删除、移动与新建目录。[`dsh-subprocess-endpoint`](../../packages/experimental/subprocess-endpoint/README.zh.md) 拥有 `subprocess.*` 族：在 helper 的 `PATH` 中查找可执行文件，以及该执行世界的平台与默认 shell。由 [`dsh-windows-endpoint`](../../packages/experimental/windows-endpoint/README.zh.md) 承载的 helper 侧 AppContainer profile 族拥有 `appcontainer-profile.ensure` 与 `appcontainer-profile.release`，按会话管理 Windows profile：helper 在启动时清扫带 `dsh-ac-` 前缀的 profile，在通道关闭时释放该通道准备的 profile，并在 helper 停止时删除仍存活的 profile。该包还导出 host 侧 `AppContainerFileSystemSandbox` provider，它准备会话 profile，并返回以 helper 私有 AppContainer runner 模式启动的参数表；端点 shell executor 尚未选择它。
 
 ## 共享连接与 provider
 

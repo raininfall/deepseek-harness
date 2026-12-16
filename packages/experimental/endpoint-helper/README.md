@@ -43,13 +43,16 @@ No `cordis.yml` row names this package. It is a process, not a plugin, so no pro
 | `--install-service` | off | Register the scheduled task that supervises this helper, then exit |
 | `--uninstall-service` | off | Delete that scheduled task, then exit |
 | `--service-task-name <name>` | `dsh-endpoint-helper` | Task name the two service options create or delete |
+| `--appcontainer-runner ...` | off | Private first-argument mode the host AppContainer provider uses for one confined command; operator use is not supported |
 | `--help` | — | Print the usage text and exit 0 |
 
 ```text
 dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 ```
 
-Both `--flag value` and `--flag=value` are accepted; anything the table does not name is rejected with the offending option in the message. SIGINT and SIGTERM close the listener and every open channel and exit 0, a usage error exits 2, and a startup failure prints its error and exits 1.
+Both `--flag value` and `--flag=value` are accepted; anything the table does not name, except the private leading `--appcontainer-runner`, is rejected with the offending option in the message. SIGINT and SIGTERM close the listener and every open channel and exit 0, a usage error exits 2, and a startup failure prints its error and exits 1.
+
+The `--appcontainer-runner` mode is how the host `AppContainerFileSystemSandbox` provider drives one confined command through the same copied `lib/bin.js` bundle. It reads the profile name and SID, policy mode, workspace, scratch directory, and wrapped argv from its remaining arguments, grants the profile SID's file access, and starts the child in the profile. It prints `dsh-appcontainer-run: <detail>` to standard error and exits 127 when the runner fails before the child runs.
 
 A successful start prints three kinds of line in order: `secret file: <path>`, `generated secret: <secret>` when the file was just created, and `listening on <bind>:<port>`. Connection lines follow as clients arrive.
 
