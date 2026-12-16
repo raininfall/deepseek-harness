@@ -8,7 +8,7 @@
  * reports only what the operating system said.
  * @module @deepseek-ai/dsh-pwsh-endpoint/process
  */
-import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellProcessRead, ShellProcessStatus, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellProcess, ShellProcessRead, ShellProcessStatus, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import type { SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 import type { OutputCollector } from '@deepseek-ai/dsh-subprocess-local/output'
 import {
@@ -51,6 +51,8 @@ export interface EndpointProcessOptions {
   readonly disarm: () => void
   /** Releases this process from the executor's live set. */
   readonly release: (process: EndpointProcess) => void
+  /** Reports the settled process to the executor before `done` continues, for subclasses that attach execution facts. */
+  readonly onSettled?: (process: ShellProcess, stderr: string, lost: boolean) => void
 }
 
 /**
@@ -256,6 +258,9 @@ export class EndpointProcess implements ShellExecution {
     }
     this.options.stdout.seal()
     this.options.stderr.seal()
+    // Facts land before `done` continues, so a consumer awaiting `done` can read them; the sealed
+    // stderr still holds its retained tail plus any stage-neutral note.
+    this.options.onSettled?.(this, this.options.stderr.snapshot().bytes.toString('utf8'), outcome.kind === 'lost')
     this.options.release(this)
   }
 

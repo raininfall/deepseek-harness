@@ -28,13 +28,13 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 **Executor：pwsh。** host 拼好 `pwsh -NoLogo -NoProfile -NonInteractive -Command "<cmd>"`——等价于 `bash-local` 拼 `bash -c`——并发送完整命令行。helper 在启动前按 `CommandLineToArgvW` 规则切分该行：Node 的 Windows spawn 会不加引号地追加可执行文件 token，含空格的程序路径无法原样传递。引号仍归 host，因为同一个参数表到达子进程。`cmd` 延后。
 
-**Confinement 尚未接线——这是现实风险，不是中性观察。** 线上没有 `confine` 原语，端点的 `pwsh` executor 只透传请求里的 sandbox policy 而不执行它。远端 executor 以连接用户的完整 token 运行：每一次远端写入、每一个远端进程，只受该 Windows 账户可达范围的限制。AppContainer provider 与 runner 已经构建，仍缺的是选择它们的 executor 接线。实测要求见下节「远端命令约束」。
+**Confinement 按 executor 入口显式选择——普通入口仍是现实风险。** 约束不会作为独立的线原语存在：AppContainer provider 在宿主机拼命令行之前包装命令的参数表。`@deepseek-ai/dsh-pwsh-endpoint/sandbox` 挂载该 provider，并发布与本地带约束 executor 相同的 sandbox 事实；不带 sandbox 的 `dsh-pwsh-endpoint` 入口仍以连接用户的完整 token 运行命令，因此挂载它的组合里，远端写入只受该 Windows 账户可达范围的限制。实测要求见下节「远端命令约束」；带约束的路径目前还没有 live 驱动场景。
 
 **认证：PSK 走 `node:tls` 的 `pskCallback`。** helper 首跑生成 256-bit secret 并写入 ACL 收紧的私有文件；用户把它放进 host 配置字段，对应 POSIX helper 的 deployment-owned `helperHash`。不匹配即 TLS 握手失败，无未认证降级。复用仓库已证明的 [SSH 流安全选项](../../../../packages/ssh/ssh/src/stream-security.ts)。
 
 ### 远端命令约束
 
-helper 拥有 AppContainer profile 的生命周期：`appcontainer-profile.ensure` 创建或接管按 session key 命名的 profile，`appcontainer-profile.release` 删除它，helper 在启动时清扫所有 `dsh-ac-` 前缀的 profile，通道关闭时释放该通道准备的 profile。host 侧 `AppContainerFileSystemSandbox`（`@deepseek-ai/dsh-windows-endpoint/sandbox`）通过通道准备会话 profile，并返回参数表：以 helper 的私有 `--appcontainer-runner` 模式启动端点 helper。runner 为 profile SID 授予策略要求的 workspace 与 scratch 访问权限，准备位于 scratch 内的 `LOCALAPPDATA`，并通过下文的进程属性路径启动子进程。端点的 `pwsh` executor 尚未挂载该 provider 或请求参数表，因此它执行的命令仍停留在连接用户的完整 token 上。
+helper 拥有 AppContainer profile 的生命周期：`appcontainer-profile.ensure` 创建或接管按 session key 命名的 profile，`appcontainer-profile.release` 删除它，helper 在启动时清扫所有 `dsh-ac-` 前缀的 profile，通道关闭时释放该通道准备的 profile。host 侧 `AppContainerFileSystemSandbox`（`@deepseek-ai/dsh-windows-endpoint/sandbox`）通过通道准备会话 profile，并返回参数表：以 helper 的私有 `--appcontainer-runner` 模式启动端点 helper。runner 为 profile SID 授予策略要求的 workspace 与 scratch 访问权限，准备位于 scratch 内的 `LOCALAPPDATA`，并通过下文的进程属性路径启动子进程。`@deepseek-ai/dsh-pwsh-endpoint/sandbox` 就是调用它的 executor 入口：把端点 pwsh 参数表与本次调用的策略交给 `ctx.sandbox.confine`，改用返回的参数表拼命令行，并按 provider 的拒绝方言与 runner 失败规则给结算的进程分类。策略的 workspace root 变成该次调用在 Windows 机器上的目录，因为宿主机侧的根在那边不对应任何路径。不带 sandbox 的 `dsh-pwsh-endpoint` 入口从不询问该 provider。
 
 实测的启动路径是受支持的进程属性路径。`CreateProcessW` 使用 `EXTENDED_STARTUPINFO_PRESENT` 与一份属性列表，其中携带 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`（`0x00020009`），其值是指向该 profile SID 的一个 `SECURITY_CAPABILITIES` 的指针；`user32!CreateProcessForAppContainer` 是私有 API，不使用。在 x64 上 `SECURITY_CAPABILITIES` 为 24 字节，属性值是指向它的 8 字节指针，`STARTUPINFOEXW` 为 112 字节且 `lpAttributeList` 位于偏移 104。`STARTUPINFO` 到 `hStdError` 为止；在它后面追加指针会移动 `cb` 与属性指针的位置，启动会以未约束状态成功。把 `SECURITY_CAPABILITIES` 传给 `PROC_THREAD_ATTRIBUTE_JOB_LIST`（`0x0002000D`）会以 `ERROR_INVALID_HANDLE` 失败。
 
@@ -106,7 +106,7 @@ Session 的工作目录就是远端 workspace 路径，因此凡是校验或比�
 
 PSK 对称且静态：一个 secret 双向认证、无前向保密、单授权 host、轮换靠手动。这是单 host 部署接受的取舍；第二个 host、按 host 审计或轮换需求出现时触发升 mTLS。
 
-Confinement 已经构建，但尚未被端点 shell executor 选中，这仍是端点最尖锐的一面：allowed roots 约束模型提供的 `ctx.fs` 路径，但远端 shell 执行的命令能触达连接账户可达的一切，而且端点工具的结果不会告诉读者这条命令未经约束。「远端命令约束」一节记录了实测启动路径、策略授权与环境约束；[Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)是它必须协调的前置事实，因为那条已上线路径出于自身需求选择了写受限令牌而非 AppContainer。若在其他部署中按 profile 约束确实不可用，退路是给 helper 一个专用的低权限账户——按账户约束，而非按 profile 约束。
+Confinement 按入口显式选择，而普通入口仍是端点最尖锐的一面：allowed roots 约束模型提供的 `ctx.fs` 路径，但挂载普通 `dsh-pwsh-endpoint` 的组合执行的命令能触达连接账户可达的一切，只有带约束入口的结果会说明模式、拒绝与 runner 事实。「远端命令约束」一节记录了实测启动路径、策略授权与环境约束；[Windows ACL 受限令牌沙箱](../feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)是它必须协调的前置事实，因为那条已上线路径出于自身需求选择了写受限令牌而非 AppContainer。若在其他部署中按 profile 约束确实不可用，退路是给 helper 一个专用的低权限账户——按账户约束，而非按 profile 约束。
 
 **监督是每账户的计划任务。** `dsh-endpoint-helper --install-service` 注册一条 Task Scheduler 记录，其时间触发器以 `IgnoreNew` 每五分钟重复一次，并以安装账户的交互令牌、按注册时的监听设置运行 helper。重复本身就是恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。注册保持免提权，因为登录触发器会被拒绝给中等完整性调用方，这也是触发器改成重复的原因；因此任务只在该账户的会话中运行，验收也没有实测注销或重新登录。
 
@@ -126,7 +126,7 @@ Confinement 已经构建，但尚未被端点 shell executor 选中，这仍是�
 
 2026-12-16 在验收机上对构建后的 helper bundle 的私有 `--appcontainer-runner` 模式做了一次 live 运行，确认了 runner 路径：新 profile 的子进程在已授权的 workspace 内写入、读取 workspace 标记文件，对授权之外的写入收到 `Access is denied.`。探测 profile 与 scratch 目录随后已删除。
 
-AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tests/appcontainer-profile.spec.ts`（每会话复用、按派生 SID 接管、创建、SID 派生与绑定失败、释放与删除失败重试、遗留 profile 清扫、dispose、请求校验、扩展归属）与 `packages/experimental/endpoint-helper/tests/appcontainer-wiring.spec.ts`（启动清扫、扩展挂载、清扫与清理失败的日志）钉住。provider 与 runner 由 `appcontainer-sandbox.spec.ts`（profile 准备、参数表、错误映射、取消）与 `appcontainer-runner.spec.ts`（参数、模式到 ACL 的翻译、环境、授权、启动、清理）钉住；共享的属性列表启动路径由 `packages/subprocess/win32-process/tests/appcontainer-process.spec.ts` 钉住。目前还没有 live 驱动场景运行该 provider。
+AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tests/appcontainer-profile.spec.ts`（每会话复用、按派生 SID 接管、创建、SID 派生与绑定失败、释放与删除失败重试、遗留 profile 清扫、dispose、请求校验、扩展归属）与 `packages/experimental/endpoint-helper/tests/appcontainer-wiring.spec.ts`（启动清扫、扩展挂载、清扫与清理失败的日志）钉住。provider 与 runner 由 `appcontainer-sandbox.spec.ts`（profile 准备、参数表、错误映射、取消）与 `appcontainer-runner.spec.ts`（参数、模式到 ACL 的翻译、环境、授权、启动、清理）钉住；共享的属性列表启动路径由 `packages/subprocess/win32-process/tests/appcontainer-process.spec.ts` 钉住。带约束的端点 executor 入口由 `packages/experimental/pwsh-endpoint/tests/endpoint-sandbox.spec.ts` 钉住：该套件最后一段把同样的受约束场景分别交给本地带约束 executor 与经脚本化 subprocess 与 helper 的端点 executor，断言两者的工具结果携带相同的 sandbox 事实。目前还没有 live 驱动场景运行带约束的路径。
 
 `fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建。验收驱动的 `fs-mkdir` 场景经 browse 后端新建一个目录，用远端 `Test-Path -PathType Container` 确认远端把它报告为目录，并在重复同一新建时收到 `directory-exists`。
 
@@ -138,4 +138,4 @@ AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tes
 
 ## 延后项
 
-`cmd` executor、在端点 shell executor 中挂载 AppContainer sandbox provider 并补充其 live 驱动场景、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。
+`cmd` executor、带约束端点路径的 live 驱动场景、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。

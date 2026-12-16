@@ -9,8 +9,8 @@
   en: f1543595bd2e873d
   zh: 120449d4b0e2c438
 /deepseek-ai-dsh-pwsh-endpoint/summary:
-  en: 0dcf2179ed365194
-  zh: 8259f34849efc9b1
+  en: ed59b30701d21d8c
+  zh: 2806d65e1bc1dc2f
 /deepseek-ai-dsh-pwsh-endpoint/table-of-contents:
   en: d152484eb41ac6b4
   zh: 220ada94d2b54858
@@ -18,11 +18,14 @@
   en: 08401dade41220a2
   zh: 7ec3fb2d51a98568
 /deepseek-ai-dsh-pwsh-endpoint/use-this-package/when-to-choose-it:
-  en: d0060e65f862b1cd
-  zh: b27719da1f477dc5
+  en: d954d3ab3928d523
+  zh: da27244eaf6103c1
 /deepseek-ai-dsh-pwsh-endpoint/use-this-package/minimal-configuration:
-  en: 479fd34429b0a5d9
-  zh: 0fa20f16aaf716ae
+  en: f215bd808bd12d19
+  zh: b3381907d102867c
+/deepseek-ai-dsh-pwsh-endpoint/use-this-package/confining-remote-commands:
+  en: 91738acca295b248
+  zh: f7baf01c7b5c47ca
 /deepseek-ai-dsh-pwsh-endpoint/use-this-package/running-commands:
   en: 7242ba22e4a37dcf
   zh: bfa92a01a7d16116
@@ -36,17 +39,17 @@
   en: 7a2275621cc0b0b4
   zh: cc3be11b6b514f16
 /deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/source-map:
-  en: c96a221370c2220d
-  zh: b253a0040c1a5949
+  en: 8178755391cb8060
+  zh: f4e45c32809caf6c
 /deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/main-flow:
-  en: 422952bd36c7f814
-  zh: 2695bcdcdc04ab3a
+  en: be4f26b87231f808
+  zh: d02bc5357c51e18f
 /deepseek-ai-dsh-pwsh-endpoint/understand-the-implementation/invariants-and-ownership:
-  en: ffe713ac0ee33833
-  zh: 7c38c1beffd7e31f
+  en: c6e4238d86107eeb
+  zh: 8002565639f81e86
 /deepseek-ai-dsh-pwsh-endpoint/further-exploration:
-  en: dfac706bf64181ec
-  zh: c52b022adffb136f
+  en: ce02e6b438244555
+  zh: d7896a8c5dce587d
 /deepseek-ai-dsh-pwsh-endpoint/model-experience:
   en: a38d4e28124d00f7
   zh: 1a8fb890495c8cfd
@@ -54,8 +57,8 @@
   en: 40294c1c31b74824
   zh: 0524ceeca185336d
 /deepseek-ai-dsh-pwsh-endpoint/known-limitations-and-deferred-work:
-  en: 9d76495a5c55034a
-  zh: d6817cd4800b9046
+  en: 0a7c007f0ee33a1c
+  zh: e344ae1342663f6a
 /deepseek-ai-dsh-pwsh-endpoint/known-limitations-and-deferred-work/dev-note:
   en: 6da6f3a51a0ec62a
   zh: 6ec4006a7bae1ebf

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-pwsh-endpoint` is the PowerShell executor for a Windows machine that is not the harness host. Every command runs as a fresh, non-interactive `pwsh -Command` process on the machine that owns the files and processes, while the agent, the Session, and the model-facing tools stay on the host. It is the remote twin of `dsh-pwsh-local`: the same argv, defaults, and result format, so a composition swaps one for the other without touching a tool or a tool schema. The shared authenticated channel belongs to [`@deepseek-ai/dsh-endpoint`](../endpoint/README.md); frames and helper primitives belong to [`@deepseek-ai/dsh-windows-endpoint`](../windows-endpoint/README.md).
+`dsh-pwsh-endpoint` is the PowerShell executor for a Windows machine that is not the harness host. Every command runs as a fresh, non-interactive `pwsh -Command` process on the machine that owns the files and processes, while the agent, the Session, and the model-facing tools stay on the host. It is the remote twin of `dsh-pwsh-local`: the same argv, defaults, and result format, so a composition swaps one for the other without touching a tool schema. Its `./sandbox` entry twins `dsh-pwsh-sandbox`, confining commands through the AppContainer provider. The shared authenticated channel belongs to [`@deepseek-ai/dsh-endpoint`](../endpoint/README.md); frames and helper primitives belong to [`@deepseek-ai/dsh-windows-endpoint`](../windows-endpoint/README.md).
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount this executor when the commands an agent runs belong on another Windows ma
 
 ### When to choose it
 
-Choose it when the workspace lives on a Windows machine reachable from the host and a helper process is running there. Choose `dsh-pwsh-local` when commands should run on the harness host itself. There is no fallback between them: a composition mounts exactly one `ctx.shell` provider, and the two are never mixed inside one context.
+Choose it when the workspace lives on a Windows machine reachable from the host and a helper process is running there. Choose `dsh-pwsh-local` when commands should run on the harness host itself. There is no fallback between them: a composition mounts exactly one `ctx.shell` provider, and the two are never mixed inside one context. Choose the `./sandbox` entry below when the remote commands must not run with the connecting user's full file authority.
 
 The deployment owns the helper: it starts `listenEndpointServer` with a 256-bit secret and attaches `attachEndpointHelper` to every accepted channel. It also mounts the shared connection service, which owns the channel this executor uses. This package owns the host side of command execution only.
 
@@ -61,6 +61,36 @@ The connection is another plugin; the execution budgets are live and can change 
 | `pwshPath` | `pwsh` | PowerShell executable on the Windows machine; nothing is probed remotely |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-pwsh-endpoint) is the exhaustive source for every accepted field and its JSDoc.
+
+<a id="confining-remote-commands"></a>
+### Confining remote commands
+
+Mount `@deepseek-ai/dsh-pwsh-endpoint/sandbox` in place of this package when remote commands must not run with the connecting user's full file authority, together with the AppContainer sandbox provider and `@deepseek-ai/dsh-sandbox-policy`. The confining executor inherits this package's config and process mechanics verbatim and requires two more services: it wraps the pwsh argv through `ctx.sandbox` before the command line is joined, so each report carries `sandbox: { mode, denied, enforcement }` exactly like `dsh-pwsh-sandbox` does locally. The policy's workspace root becomes the call's working directory on the Windows machine — host-side roots name no path there and are dropped, the same derivation other remote runs make.
+
+```yaml
+- id: endpoint
+  name: '@deepseek-ai/dsh-endpoint'
+  config:
+    host: 127.0.0.1
+    port: 7400
+    secret: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+- id: sandbox
+  name: '@deepseek-ai/dsh-windows-endpoint/sandbox'
+  config:
+    runnerCommand: ['node', 'C:\\dsh\\endpoint-helper\\lib\\bin.js']
+    scratchRoot: 'C:\\dsh-scratch'
+- id: sandbox-policy
+  name: '@deepseek-ai/dsh-sandbox-policy'
+  config:
+    mode: read-only
+    workspaceRoot: !!js process.cwd() # fallback for calls without a session cwd
+- id: pwsh
+  name: '@deepseek-ai/dsh-pwsh-endpoint/sandbox'
+  config:
+    cwd: C:\projects\workspace
+```
+
+`danger-full-access` skips the provider entirely. A runner that fails to start the command reports itself with a `dsh-appcontainer-run:` line at exit code 127: the confined foreground call throws `SANDBOX_UNAVAILABLE` and a background process carries `runnerFailed`, never a silent unconfined run. A spawn the helper refuses keeps the plain executor's settlement — the note lands on standard error and `result()` rejects — because on Windows a missing working directory and a missing runner program both reach the host as the same `spawn <program> ENOENT` text, so nothing there attributes the refusal to the runner.
 
 ### Running commands
 
@@ -101,6 +131,7 @@ The provider is the PowerShell Service Provider for the `ctx.shell` seam whose e
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `PwshEndpointExecutor`, `Config`, deadline wiring, shared-connection use |
+| [`src/sandbox.ts`](src/sandbox.ts) | Confining `ctx.shell` provider: `SandboxPwshEndpointExecutor`, wrap, settlement facts |
 | [`src/config.ts`](src/config.ts) | Configuration ranges the schema cannot express, checked before a command runs |
 | [`src/process.ts`](src/process.ts) | One published execution: output pump, settlement, `readOutput`, `result` |
 | [`src/command-line.ts`](src/command-line.ts) | Windows argument quoting and the shared PowerShell invocation |
@@ -110,6 +141,8 @@ The provider is the PowerShell Service Provider for the `ctx.shell` seam whose e
 
 A call runs through four steps. `resolve()` fills `workdir`, `timeoutMs`, and `stdoutMaxBytes` from config and caps the per-call override. Preparation rejects a working directory the remote machine cannot resolve and composes the invocation — `pwsh -NoLogo -NoProfile -NonInteractive -Command <encoding preamble + command>` — as one quoted command line. The provider asks `ctx.endpoint` for the shared channel and sends `spawn`; the answer publishes a handle. From then on the handle pulls both output streams until their end, and the helper reports the settled process as a separate exit frame.
 
+The invocation is composed at an argv-level seam — `argv()`, `executeArgv()`, and `onProcessSettled()` — which the `./sandbox` entry consumes. The confining executor passes the plain argv to `ctx.sandbox.confine` with the call's policy, joins the wrapped argv instead, and stamps mode, enforcement, denial, and runner-failure facts on the settled handle and its `result()` projection.
+
 A refused spawn settles the handle `killed` and rejects only its `result()` projection, which is the seam's infrastructure-failure case; the note `spawn failed: …` becomes standard error for both the consuming read and the offset readers. A spawn answer that arrives after the deadline is killed, so a command can never start on the remote machine without a host that reports it.
 
 ### Invariants and ownership
@@ -118,7 +151,7 @@ A refused spawn settles the handle `killed` and rejects only its `result()` proj
 - First-cause classification stays host-owned even though the exit frame can carry flags: the seam guarantees `timedOut` and `aborted` are mutually exclusive, which only the fused deadline can decide.
 - `done` never rejects. It settles after the exit outcome and the drained output, bounded by `graceMs` so a stream that never ends cannot hold a teardown open.
 - Handle identity is per connection. The shared service never reuses a settled channel, and this provider never replays a process, pull, or response on a new one.
-- The helper runs with the connecting user's authority. The filesystem provider fences model-supplied paths with its allowed roots; commands still reach whatever the connecting user can reach, and no sandbox primitive exists on the remote side. The helper withholds credential-shaped and `DSH_*` names from the environment it inherits, and an explicit `env` entry still reaches the command.
+- The helper runs with the connecting user's authority. The filesystem provider fences model-supplied paths with its allowed roots; commands still reach whatever the connecting user can reach, and confinement lives host-side in the argv the `./sandbox` entry wraps rather than in a wire primitive. The helper withholds credential-shaped and `DSH_*` names from the environment it inherits, and an explicit `env` entry still reaches the command.
 
 </details>
 
@@ -131,6 +164,8 @@ A refused spawn settles the handle `killed` and rejects only its `result()` proj
 - [Windows execution endpoint](../windows-endpoint/README.md) — the frames, the PSK channel, and the helper primitives this executor drives.
 - [Endpoint filesystem](../fs-endpoint/README.md) — the `ctx.fs` provider for the same remote workspace.
 - [pwsh-local](../../shell/pwsh-local/README.md) — the local executor this provider mirrors call-for-call.
+- [pwsh-sandbox](../../shell/pwsh-sandbox/README.md) — the local confining executor the `./sandbox` entry mirrors.
+- [AppContainer sandbox provider](../windows-endpoint/README.md) — the `ctx.sandbox` provider the `./sandbox` entry consumes.
 - [shell seam](../../shell/shell/README.md) — the executor contract this provider implements.
 - [tool-pwsh](../../shell/tool-pwsh/README.md) — the model-facing `pwsh` tool over this executor.
 - [Windows execution endpoint decision](../../../.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md) — the four layers and the decisions this provider completes.
@@ -153,7 +188,8 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 - **The filesystem provider is separate** — mount [`dsh-fs-endpoint`](../fs-endpoint/README.md) with this executor when the file tools should work on the same remote machine. Without it, a composed `tool-fs` reads and writes the host while `pwsh` runs remotely.
 - **The session workspace must be a Windows path** — `tool-pwsh` passes the session's workspace as `workdir` and resolves a model-supplied relative path with the host's own path rules, so a composition whose workspace is a host path rejects every command with `ENDPOINT_WORKDIR`. Point the workspace at the remote machine.
 - **The helper is its own package** — this package ships the host side only; the Windows machine runs [`dsh-endpoint-helper`](../endpoint-helper/README.md), which serves the process primitives and the request families, or an embedding process starts the same helper with `listenEndpointServer` and `attachEndpointHelper`.
-- **Commands are unconfined** — commands run as the connecting Windows user. There is no restricted-token sandbox and no working-directory allowlist for commands, so a command can reach everything that user can reach even when the filesystem provider's allowed roots fence file tools.
+- **The plain entry runs commands unconfined** — commands run as the connecting Windows user; mount [`./sandbox`](#confining-remote-commands) to confine them through the AppContainer provider. There is no working-directory allowlist for commands either, so the plain entry lets a command reach everything that user can reach even when the filesystem provider's allowed roots fence file tools.
+- **Confinement covers file effects only** — the AppContainer runner grants workspace and scratch access; network egress, registry writes, and reads the shell needs before the command starts stay with the profile's built-in grants, matching the provider's documented limits.
 - **The environment scrub matches names, not secrets** — the helper withholds credential-shaped names and every `DSH_*` name from the environment a command inherits, as the local subprocess service does, so a secret stored under an unrelated name still reaches commands and an explicit `env` entry always survives.
 - **A refused spawn rejects the foreground result** — matching the local seam, `result()` rejects while `done` resolves; the `spawn failed: …` note is the only story the read path carries.
 - **A stream that never ends loses its tail** — draining after the exit is bounded by `graceMs`. A survivor holding an output pipe open (a breakaway Microsoft Store PowerShell child, for example) costs that stream's remaining tail, not the settlement.

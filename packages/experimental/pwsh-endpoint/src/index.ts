@@ -17,6 +17,12 @@
  * settled process `timedOut`. A caller abort before publication rejects; one after publication
  * sends `kill` and classifies `aborted`. A result is never invented: when the connection ends, the
  * process settles `killed` with a stage-neutral note on standard error instead of replaying work.
+ *
+ * The remote invocation is composed at an argv-level seam ({@link PwshEndpointExecutor.argv} and
+ * {@link PwshEndpointExecutor.executeArgv}) so a subclass can replace that argv through
+ * `ctx.sandbox` before the command line is joined; the published handle reports its settlement
+ * through {@link PwshEndpointExecutor.onProcessSettled}. See
+ * `@deepseek-ai/dsh-pwsh-endpoint/sandbox` for the confining consumer of that seam.
  * @module @deepseek-ai/dsh-pwsh-endpoint
  */
 import type { Volatile } from '@deepseek-ai/cordis'
@@ -24,7 +30,7 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { ENV_OVERRIDES } from '@deepseek-ai/dsh-pwsh-local'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution } from '@deepseek-ai/dsh-shell'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess } from '@deepseek-ai/dsh-shell'
 import { logSpillFailure, OutputCollector, prepareManagedProcessBinding, type SpillFailureReporter } from '@deepseek-ai/dsh-subprocess-local/output'
 import { clampTimeout, deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { EndpointExecutionError, windowsCommandLine, type EndpointHandle, type EndpointSessionApi, type SpawnFields } from '@deepseek-ai/dsh-windows-endpoint'
@@ -189,11 +195,53 @@ export class PwshEndpointExecutor extends ShellExecutor {
    *   opened, or when the caller cancels before publication.
    */
   async execute(spec: ShellExecSpec): Promise<ShellExecution> {
+    return this.executeArgv(spec, this.argv(spec))
+  }
+
+  /**
+   * Execute an explicit argv with this executor's deadline, cancellation, and settlement
+   * semantics. A confining subclass passes a preparation callback whose argv the `ctx.sandbox`
+   * provider wrapped (the remote twin of `dsh-pwsh-local`'s `executeArgv` hook; see
+   * `@deepseek-ai/dsh-pwsh-endpoint/sandbox`).
+   * @param spec - a resolved spec from {@link resolve}, never a raw request.
+   * @param argvOrPrepare - exact argv, or preparation observing the execution's cancellation signal.
+   * @param onStarted - installs provider facts synchronously before the handle can be observed;
+   *   `spawnRefused` tells the consumer the handle settled because the helper refused to start
+   *   the process rather than because one was published.
+   * @returns the published handle, or a settled handle when preparation or the spawn round trip
+   *   expired; a refused spawn settles `killed` with its note on standard error.
+   * @throws when the working directory cannot be resolved remotely, when the connection cannot be
+   *   opened, when preparation throws, or when the caller cancels before publication.
+   */
+  protected async executeArgv(
+    spec: ShellExecSpec,
+    argvOrPrepare: readonly string[] | ((signal: AbortSignal) => Promise<readonly string[]>),
+    onStarted?: (process: ShellExecution, spawnRefused: boolean) => void,
+  ): Promise<ShellExecution> {
     const wiring = this.wiring(spec)
-    let fields: SpawnFields
+    let argv: readonly string[]
     try {
       spec.signal?.throwIfAborted()
-      fields = this.prepare(spec)
+      if (typeof argvOrPrepare === 'function') {
+        // Preparation is asynchronous, so it observes the execution's own cancellation signal.
+        const preparing = Promise.resolve().then(() => {
+          wiring.signal.throwIfAborted()
+          return argvOrPrepare(wiring.signal)
+        })
+        const raced = await raceCancellation(preparing, wiring.signal)
+        if (raced.kind === 'cancelled') throw abortError(wiring.signal)
+        argv = raced.value
+      } else {
+        argv = argvOrPrepare
+      }
+    } catch (error) {
+      wiring.disarm()
+      if (wiring.classify().timedOut) return settledExecution(spec, { kind: 'expired' })
+      throw error
+    }
+    let fields: SpawnFields
+    try {
+      fields = this.compose(spec, argv)
     } catch (error) {
       wiring.disarm()
       throw error
@@ -232,15 +280,42 @@ export class PwshEndpointExecutor extends ShellExecutor {
         wiring.disarm()
         throw new EndpointExecutionError('the Windows endpoint executor was disposed while its process started', 'ENDPOINT_CLOSED')
       }
-      return this.startProcess(connection, answer.handle, spec, wiring)
+      const process = this.startProcess(connection, answer.handle, spec, wiring)
+      onStarted?.(process, false)
+      return process
     }
     wiring.disarm()
-    return settledExecution(spec, {
+    const settled = settledExecution(spec, {
       kind: 'spawn-failed',
       error: answer.error,
       note: `spawn failed: ${answer.error.message}`,
     })
+    onStarted?.(settled, true)
+    return settled
   }
+
+  /**
+   * The pwsh invocation argv for one resolved spec — the argv-level seam a confining subclass
+   * replaces through `ctx.sandbox.confine` before the command line is joined (the remote twin of
+   * `dsh-pwsh-local`'s `argv` hook).
+   * @param spec - the resolved execution settings.
+   * @returns the argv the helper's command line is joined from.
+   */
+  protected argv(spec: ShellExecSpec): string[] {
+    const configured = this.config.pwshPath.get()
+    const executable = configured === undefined || configured.length === 0 ? 'pwsh' : configured
+    return pwshArgv(executable, spec.command)
+  }
+
+  /**
+   * Settlement hook for subclasses that attach execution facts to a published process, mirrored
+   * from `dsh-pwsh-local`'s `onProcessDone`. The base implementation is intentionally empty.
+   * @param _process - the settled process handle.
+   * @param _stderr - the process's retained stderr text used for settlement classification.
+   * @param _lost - whether the connection ended before the helper reported an outcome; a lost
+   *   process has no exit evidence, so it is neither a denial nor a runner failure.
+   */
+  protected onProcessSettled(_process: ShellProcess, _stderr: string, _lost: boolean): void {}
 
   /**
    * Build the deadline wiring one execution runs under.
@@ -272,13 +347,14 @@ export class PwshEndpointExecutor extends ShellExecutor {
   }
 
   /**
-   * Compose the remote invocation of one spec.
+   * Compose the remote invocation of one spec under a finished argv.
    * @param spec - the resolved execution settings.
+   * @param argv - the argv to join into the command line the helper executes.
    * @returns the spawn fields the helper executes.
    * @throws EndpointExecutionError with code `ENDPOINT_WORKDIR` when the working directory is not a
    *   path the remote machine can resolve on its own.
    */
-  private prepare(spec: ShellExecSpec): SpawnFields {
+  private compose(spec: ShellExecSpec, argv: readonly string[]): SpawnFields {
     if (!WINDOWS_ABSOLUTE_PATH.test(spec.workdir)) {
       throw new EndpointExecutionError(
         `the Windows endpoint cannot resolve the working directory ${JSON.stringify(spec.workdir)}; `
@@ -286,10 +362,8 @@ export class PwshEndpointExecutor extends ShellExecutor {
         'ENDPOINT_WORKDIR',
       )
     }
-    const configured = this.config.pwshPath.get()
-    const executable = configured === undefined || configured.length === 0 ? 'pwsh' : configured
     return {
-      commandLine: windowsCommandLine(pwshArgv(executable, spec.command)),
+      commandLine: windowsCommandLine(argv),
       cwd: spec.workdir,
       env: { ...ENV_OVERRIDES, ...spec.env, ...spec.dshEnv },
       stdin: spec.stdin === undefined ? null : Buffer.from(spec.stdin, 'utf8').toString('base64'),
@@ -323,6 +397,7 @@ export class PwshEndpointExecutor extends ShellExecutor {
       cancelled: wiring.cancelled,
       disarm: wiring.disarm,
       release: (settled) => { this.live.delete(settled) },
+      onSettled: (settled, stderr, lost) => { this.onProcessSettled(settled, stderr, lost) },
     })
     this.live.add(process)
     return process
