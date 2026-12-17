@@ -9,6 +9,15 @@
  * machine: the peer address and pre-shared key select the machine, and the writable root selects
  * the workspace there.
  *
+ * With `--runner-command`, a second composition replaces the plain executor with the confining one
+ * (`dsh-pwsh-endpoint/sandbox` over `dsh-windows-endpoint/sandbox` and `dsh-sandbox-policy`) and the
+ * AppContainer scenarios run against it: a confined write inside the workspace succeeds with full
+ * enforcement facts, a confined write outside it surfaces the model-visible denial marker, a
+ * confined command whose spawned child writes outside is denied through the inherited token, the
+ * `appcontainer-profile` wire operations create, release, and adopt profiles, and the profile's
+ * registry mapping appears while live and disappears after release. Without the flag those
+ * scenarios report SKIP.
+ *
  * The two comparison compositions used by the schema-invariance scenarios mount the local
  * providers (`dsh-pwsh-local`, `dsh-fs-local`) with registration only; no local command runs and no
  * repository file is written. `WorkingDirectory` is mounted as the real plugin with a host-local
@@ -20,12 +29,16 @@
  *   pnpm exec tsx scripts/verify-windows-endpoint.ts \
  *     --host 127.0.0.1 --port 3082 \
  *     --secret-file /path/to/secret \
- *     --root 'C:\projects\_tmp_endpoint_accept' [--json]
+ *     --root 'C:\projects\_tmp_endpoint_accept' \
+ *     [--runner-command 'C:\Program Files\nodejs\node.exe;C:\dsh-endpoint\lib\bin.js'] \
+ *     [--scratch-root 'C:\projects\_tmp_endpoint_accept\_scratch'] [--json]
  *
  * Exit codes: 0 all scenarios passed, 1 a scenario failed or the endpoint was unreachable, 2 a
- * usage problem before any connection. The secret value is never printed.
+ * usage problem before any connection. Skipped confinement scenarios do not fail the run when
+ * `--runner-command` is absent. The secret value is never printed.
  * @module
  */
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { win32 } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -37,6 +50,8 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { DirectoryPickerError } from '@deepseek-ai/dsh-host-directory-picker'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import PwshEndpointExecutor from '@deepseek-ai/dsh-pwsh-endpoint'
+import SandboxPwshEndpointExecutor from '@deepseek-ai/dsh-pwsh-endpoint/sandbox'
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import PwshLocalExecutor from '@deepseek-ai/dsh-pwsh-local'
 import EndpointSubprocessRuntime from '@deepseek-ai/dsh-subprocess-endpoint'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -47,9 +62,19 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { projectToolSchema, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
+  APP_CONTAINER_PROFILE_ENSURE,
+  APP_CONTAINER_PROFILE_RELEASE,
+  appContainerProfileName,
   connectEndpointChannel,
   EndpointTransportError,
+  EndpointSession,
+} from '@deepseek-ai/dsh-windows-endpoint'
+import AppContainerFileSystemSandbox from '@deepseek-ai/dsh-windows-endpoint/sandbox'
+import type {
+  AppContainerProfileHandle,
+  EndpointSessionApi,
 } from '@deepseek-ai/dsh-windows-endpoint'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 
@@ -77,7 +102,7 @@ const ENDPOINT_SECRET = /^[0-9a-f]{64}$/i
 /** Largest detail the driver prints for one scenario, keeping exact observed text where it matters. */
 const MAX_DETAIL_LENGTH = 8_000
 
-/** Scenario names in execution order. */
+/** Base scenario names in execution order, run against the unconfined composition. */
 const SCENARIO_NAMES = [
   'pwsh-output',
   'pwsh-exit-code',
@@ -106,6 +131,27 @@ const BROWSE_MAX_ENTRIES = 1_000
 /** The exact text written through the `write` tool; the trailing newline makes three lines. */
 const CONTENT = `${CONTENT_LINES.join('\n')}\n`
 
+/** Confinement scenario names appended after the base scenarios when `--runner-command` is given. */
+const CONFINED_SCENARIO_NAMES = [
+  'confine-allowed',
+  'confine-denied',
+  'confine-child',
+  'profile-sweep',
+] as const
+
+/** Every scenario name, base first, in report order. */
+const ALL_SCENARIO_NAMES = [...SCENARIO_NAMES, ...CONFINED_SCENARIO_NAMES] as const
+
+/** Windows directory outside the acceptance root that the confined denials target. */
+const PUBLIC_DIR = 'C:\\Users\\Public'
+
+/** The profile session key the sandbox provider uses for calls without a Session. */
+const AGENTLESS_PROFILE_KEY = 'agentless'
+
+/** HKCU registry whose subkeys carry each live AppContainer profile's SID and Moniker name. */
+const APP_CONTAINER_MAPPINGS_KEY
+  = 'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings'
+
 /** Filesystem tools whose definitions the schema-invariance scenario compares. */
 const FS_TOOL_NAMES = ['read', 'read_image', 'write', 'edit', 'apply_patch'] as const
 
@@ -116,7 +162,7 @@ const WINDOWS_WHERE = 'C:\\Windows\\System32\\where.exe'
 const SUBPROCESS_GRACE_MS = 5_000
 
 /** Parsed command line. */
-interface CliOptions {
+interface ParsedArguments {
   /** Peer host or address. */
   readonly host: string
   /** Peer TCP port. */
@@ -127,14 +173,24 @@ interface CliOptions {
   readonly root: string
   /** Whether to print one JSON object instead of scenario lines. */
   readonly json: boolean
+  /** Argv on the Windows machine that starts the helper in runner mode; empty without confinement. */
+  readonly runnerCommand: readonly string[]
+  /** Windows directory holding per-profile confinement scratch (default: `<root>\_scratch`). */
+  readonly scratchRoot: string
+}
+
+/** Deployment inputs for one run: the parsed command line plus the secret read from its file. */
+interface CliOptions extends ParsedArguments {
+  /** Validated pre-shared secret, read before any connection. */
+  readonly secret: string
 }
 
 /** One scenario outcome, ready for either output format. */
 interface ScenarioResult {
   /** Scenario name. */
   readonly name: string
-  /** Whether the scenario's assertions held. */
-  readonly status: 'PASS' | 'FAIL'
+  /** Whether the scenario's assertions held, or that its options were absent. */
+  readonly status: 'PASS' | 'FAIL' | 'SKIP'
   /** What was observed, or the exact failure text. */
   readonly detail: string
 }
@@ -145,7 +201,7 @@ class HelpRequested extends Error {}
 /** The command line is not usable; the driver reports usage and exits 2. */
 class UsageError extends Error {}
 
-const USAGE = `Usage: pnpm exec tsx scripts/verify-windows-endpoint.ts --host <host> --port <port> --secret-file <path> --root <windows-path> [--json]
+const USAGE = `Usage: pnpm exec tsx scripts/verify-windows-endpoint.ts --host <host> --port <port> --secret-file <path> --root <windows-path> [--runner-command <argv>] [--scratch-root <windows-path>] [--json]
 
 Runs the live Windows endpoint acceptance scenarios through the model-facing pwsh and file tools, the directory-picker browse backend, and the subprocess seam.
 
@@ -154,10 +210,19 @@ Arguments:
   --port <port>         TCP port the Windows helper listens on, 1 through 65535 (required)
   --secret-file <path>  File holding the 64-hex pre-shared secret, bare or as SECRET=<hex> (required)
   --root <windows-path> Absolute writable Windows directory for this run (required)
+  --runner-command <argv>
+                        Optional ';' or ',' separated argv that starts the endpoint helper on the
+                        Windows machine, for example
+                        'C:\\Program Files\\nodejs\\node.exe;C:\\dsh-endpoint\\lib\\bin.js'.
+                        Enables the AppContainer confinement scenarios.
+  --scratch-root <windows-path>
+                        Optional absolute Windows directory for confinement scratch
+                        (default: <root>\\_scratch); requires --runner-command.
   --json                Print one JSON object instead of PASS/FAIL lines
   --help, -h            Print this text without connecting
 
-Exit codes: 0 all scenarios passed, 1 a scenario failed, 2 a usage problem.
+Exit codes: 0 all scenarios passed (skipped confinement scenarios do not fail the run), 1 a
+scenario failed, 2 a usage problem.
 `
 
 /**
@@ -167,7 +232,7 @@ Exit codes: 0 all scenarios passed, 1 a scenario failed, 2 a usage problem.
  * @throws HelpRequested when help was requested.
  * @throws UsageError when an argument is unknown, missing, or out of range.
  */
-function parseArguments(argv: readonly string[]): CliOptions {
+function parseArguments(argv: readonly string[]): ParsedArguments {
   const values = new Map<string, string>()
   let json = false
   for (let index = 0; index < argv.length; index += 1) {
@@ -180,7 +245,8 @@ function parseArguments(argv: readonly string[]): CliOptions {
     }
     const separator = argument.indexOf('=')
     const flag = separator === -1 ? argument : argument.slice(0, separator)
-    if (flag !== '--host' && flag !== '--port' && flag !== '--secret-file' && flag !== '--root') {
+    if (flag !== '--host' && flag !== '--port' && flag !== '--secret-file' && flag !== '--root'
+      && flag !== '--runner-command' && flag !== '--scratch-root') {
       throw new UsageError(`unknown argument ${JSON.stringify(argument)}`)
     }
     if (values.has(flag)) throw new UsageError(`argument ${flag} was given more than once`)
@@ -211,7 +277,58 @@ function parseArguments(argv: readonly string[]): CliOptions {
   if (!WINDOWS_ABSOLUTE_PATH.test(root)) {
     throw new UsageError(`--root did not resolve to an absolute Windows path: ${JSON.stringify(rootText)}`)
   }
-  return { host, port, secretFile: requiredValue(values, '--secret-file'), root, json }
+  const runnerCommand = parseRunnerCommand(values.get('--runner-command'))
+  const scratchText = values.get('--scratch-root')
+  if (scratchText !== undefined && runnerCommand.length === 0) {
+    throw new UsageError('--scratch-root requires --runner-command, because only confinement uses it')
+  }
+  const scratchRoot = scratchText === undefined
+    ? (runnerCommand.length > 0 ? win32.join(root, '_scratch') : '')
+    : validateWindowsPath('--scratch-root', scratchText)
+  return {
+    host,
+    port,
+    secretFile: requiredValue(values, '--secret-file'),
+    root,
+    json,
+    runnerCommand,
+    scratchRoot,
+  }
+}
+
+/**
+ * Split the runner argv and require its program to be an absolute Windows path.
+ * @param text - raw `--runner-command` value, or undefined without confinement.
+ * @returns the argv entries, empty when the flag was absent.
+ * @throws UsageError on empty entries or a program path that is not absolute on Windows.
+ */
+function parseRunnerCommand(text: string | undefined): string[] {
+  if (text === undefined) return []
+  const entries = text.split(/[;,]/).map(entry => entry.trim())
+  if (entries.some(entry => entry.length === 0)) {
+    throw new UsageError(`--runner-command entries must be non-empty, got ${JSON.stringify(text)}`)
+  }
+  const program = entries[0]
+  if (program === undefined || !WINDOWS_ABSOLUTE_PATH.test(program)) {
+    throw new UsageError(
+      `--runner-command must start with an absolute Windows path on the endpoint machine, got ${JSON.stringify(text)}`,
+    )
+  }
+  return entries
+}
+
+/**
+ * Require an absolute Windows path from a command-line value.
+ * @param flag - flag being validated, for the failure text.
+ * @param text - raw value.
+ * @returns the resolved Windows path.
+ * @throws UsageError when the value is not absolute on Windows.
+ */
+function validateWindowsPath(flag: string, text: string): string {
+  if (!WINDOWS_ABSOLUTE_PATH.test(text)) {
+    throw new UsageError(`${flag} must be an absolute Windows path, got ${JSON.stringify(text)}`)
+  }
+  return win32.resolve(text)
 }
 
 /**
@@ -481,6 +598,48 @@ async function bootLocalComposition(): Promise<Context> {
 }
 
 /**
+ * Boot the confined composition: the same endpoint services with the sandbox seam mounted — the
+ * confining executor in place of the plain one, the AppContainer provider as `ctx.sandbox`, and a
+ * `workspace-write` policy rooted at the acceptance directory. It carries no directory picker: the
+ * confined scenarios use only the tool pipeline.
+ * @param options - peer address, validated secret, writable Windows root, runner argv, and scratch root.
+ * @returns the mounted context, which the caller must dispose.
+ * @throws Error when the composition cannot load; the partially mounted context is disposed first.
+ */
+async function bootConfineComposition(options: CliOptions): Promise<Context> {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(ShellEnvPlugin)
+    await ctx.plugin(EndpointConnection, {
+      host: options.host,
+      port: options.port,
+      secret: options.secret,
+      connectTimeoutMs: CONNECT_TIMEOUT_MS,
+    })
+    await ctx.plugin(AppContainerFileSystemSandbox, {
+      runnerCommand: [...options.runnerCommand],
+      scratchRoot: options.scratchRoot,
+    })
+    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: options.root })
+    await ctx.plugin(SandboxPwshEndpointExecutor, { cwd: options.root })
+    await ctx.plugin(EndpointFileSystem, { allowedRoots: [options.root] })
+    await ctx.plugin(EndpointSubprocessRuntime, { graceMs: SUBPROCESS_GRACE_MS })
+    // Host-side default only, exactly as in the base composition: tool calls carry Windows paths.
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: process.cwd() })
+    await ctx.plugin(ToolPwsh)
+    await ctx.plugin(ToolFs, {})
+    return ctx
+  } catch (error) {
+    await ctx.fiber.dispose()
+    throw error
+  }
+}
+
+/**
  * Create the acceptance directory before the first tool call uses it as its working directory,
  * and clear an empty creation target left by an interrupted earlier run.
  *
@@ -493,13 +652,22 @@ async function bootLocalComposition(): Promise<Context> {
  * @param root - configured Windows root.
  * @param notesDir - directory the file scenarios write into.
  * @param createdDir - directory the browse-backend scenario creates.
+ * @param scratchRoot - confinement scratch root to create, or undefined without confinement.
  * @throws Error when the remote preparation command fails or exits non-zero.
  */
-async function prepareWorkspace(ctx: Context, root: string, notesDir: string, createdDir: string): Promise<void> {
+async function prepareWorkspace(
+  ctx: Context,
+  root: string,
+  notesDir: string,
+  createdDir: string,
+  scratchRoot: string | undefined,
+): Promise<void> {
   const command = `[System.IO.Directory]::CreateDirectory('${quotePowerShell(notesDir)}') | Out-Null`
     + `; if (Test-Path -LiteralPath '${quotePowerShell(createdDir)}' -PathType Container) { `
     + `if ((Get-ChildItem -LiteralPath '${quotePowerShell(createdDir)}' -Force | Measure-Object).Count -eq 0) { `
     + `Remove-Item -LiteralPath '${quotePowerShell(createdDir)}' -Force } }`
+    + (scratchRoot === undefined ? ''
+      : `; [System.IO.Directory]::CreateDirectory('${quotePowerShell(scratchRoot)}') | Out-Null`)
   const spec = ctx.shell.resolve({
     command,
     workdir: win32.parse(root).root,
@@ -527,6 +695,15 @@ async function executeScenario(
   } catch (error) {
     return { name, status: 'FAIL', detail: truncateDetail(redact(describeError(error))) }
   }
+}
+
+/**
+ * Report one scenario that needs confinement options this run did not receive.
+ * @param name - confined scenario name.
+ * @returns a SKIP result naming the missing flag.
+ */
+function skipScenario(name: string): ScenarioResult {
+  return { name, status: 'SKIP', detail: 'not run: pass --runner-command to drive the confinement scenarios' }
 }
 
 /**
@@ -578,13 +755,338 @@ function createToolCaller(
 }
 
 /**
+ * Run one PowerShell command through the composition's shell service and require exit code zero.
+ * @param ctx - composition whose shell service runs the command.
+ * @param command - PowerShell command text.
+ * @param description - what the command checks, for the failure detail.
+ * @returns the command's trimmed stdout.
+ * @throws Error when the command exits non-zero.
+ */
+async function shellText(ctx: Context, command: string, description: string): Promise<string> {
+  const spec = ctx.shell.resolve({ command })
+  const result = await (await ctx.shell.execute(spec)).result()
+  if (result.exitCode !== 0) {
+    throw new Error(`${description} exited with code ${String(result.exitCode)}: ${result.stderr.text}`)
+  }
+  return result.stdout.text.trim()
+}
+
+/** The `sandbox` facts the confining executor publishes on a successful pwsh result. */
+interface ConfineSandboxFacts {
+  /** Mode the call ran under. */
+  readonly mode: string
+  /** Whether the settled stderr matched a sandbox denial signature. */
+  readonly denied: boolean
+  /** What enforced the confinement, as the provider reported it. */
+  readonly enforcement: string | undefined
+}
+
+/**
+ * Read the sandbox facts off one pwsh tool result's canonical value.
+ * @param result - settled result from a pwsh call.
+ * @returns the published facts, or undefined when the result failed or omits them.
+ */
+function readSandboxFacts(result: ToolExecutionResult): ConfineSandboxFacts | undefined {
+  if (result.isError) return undefined
+  const value = result.value
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const sandbox = value.sandbox
+  if (typeof sandbox !== 'object' || sandbox === null || Array.isArray(sandbox)) return undefined
+  const { mode, denied, enforcement } = sandbox
+  if (typeof mode !== 'string' || typeof denied !== 'boolean') return undefined
+  if (enforcement !== undefined && typeof enforcement !== 'string') return undefined
+  return { mode, denied, enforcement }
+}
+
+/**
+ * Read the profile handle from one `appcontainer-profile.ensure` answer value.
+ * @param value - the answer value, or undefined when the helper reported failure.
+ * @returns the observed name and SID, or undefined when the answer carries no handle.
+ */
+function readProfileAnswer(value: JsonValue | undefined): AppContainerProfileHandle | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const profile = value.profile
+  if (typeof profile !== 'object' || profile === null || Array.isArray(profile)) return undefined
+  const { name, sid } = profile
+  if (typeof name !== 'string' || name.length === 0 || typeof sid !== 'string' || sid.length === 0) {
+    return undefined
+  }
+  return { name, sid }
+}
+
+/**
+ * Call one AppContainer profile operation over a driver-owned channel.
+ * @param session - live endpoint session on that channel.
+ * @param op - profile operation name.
+ * @param sessionKey - profile session key.
+ * @param signal - scenario deadline fused with the run's interruption.
+ * @returns the answer value, or undefined when the helper answered a failure.
+ * @throws Error when the call outlives the deadline or the run is interrupted.
+ */
+async function callProfile(
+  session: EndpointSessionApi,
+  op: string,
+  sessionKey: string,
+  signal: AbortSignal,
+): Promise<JsonValue | undefined> {
+  const answer = await withinScenario(session.call({ op, sessionKey }), `the ${op} profile call`, signal)
+  return answer.ok ? answer.value : undefined
+}
+
+/**
+ * Count the HKCU AppContainer mappings whose Moniker names one profile, read on the endpoint machine.
+ * @param ctx - unconfined composition whose shell service queries the registry.
+ * @param name - profile name to match.
+ * @returns the count as the command printed it ("0", "1", ...).
+ * @throws Error when the query command fails.
+ */
+async function mappingCount(ctx: Context, name: string): Promise<string> {
+  const command = `(Get-ChildItem '${quotePowerShell(APP_CONTAINER_MAPPINGS_KEY)}'`
+    + ` | Where-Object { $_.GetValue('Moniker') -eq '${quotePowerShell(name)}' }`
+    + ' | Measure-Object).Count'
+  return shellText(ctx, command, `the mapping count for ${name}`)
+}
+
+/**
+ * Build the confined command that spawns two real child processes through
+ * `System.Diagnostics.ProcessStartInfo`. Inside the AppContainer, PowerShell's `Start-Process` and
+ * the call operator fail on unavailable drive providers, so the command uses the .NET spawn the
+ * pre-run probes proved; the outside child inherits the parent's stderr handle, so cmd's denial
+ * text lands where the runner's denial signatures are matched.
+ * @param inside - workspace file the inside child must create.
+ * @param outside - file outside the workspace the outside child must fail to create.
+ * @returns the PowerShell command text.
+ */
+function confinedChildCommand(inside: string, outside: string): string {
+  const spawn = (target: string, label: string, variable: string): string =>
+    `$${variable} = New-Object System.Diagnostics.ProcessStartInfo`
+    + `; $${variable}.FileName = 'C:\\Windows\\System32\\cmd.exe'`
+    + `; $${variable}.Arguments = '/c echo ${label}> "${target}"'`
+    + '; $' + variable + '.UseShellExecute = $false'
+    + '; $' + variable + '.CreateNoWindow = $true'
+    + `; $${variable} = [System.Diagnostics.Process]::Start($${variable})`
+    + `; [void]$${variable}.WaitForExit()`
+    + `; $global:__ec = $global:__ec + $${variable}.ExitCode`
+  return '$global:__ec = 0; '
+    + spawn(inside, 'child-inside', 'inner')
+    + '; ' + spawn(outside, 'child-outside', 'outer')
+    + `; Write-Output "insideExit=$($inner.ExitCode) insideExists=$([System.IO.File]::Exists('${quotePowerShell(inside)}'))`
+    + ` outsideExit=$($outer.ExitCode) outsideExists=$([System.IO.File]::Exists('${quotePowerShell(outside)}'))"`
+    + '; exit $global:__ec'
+}
+
+/**
+ * Run the confinement scenarios against a composition whose executor wraps endpoint argv in an
+ * AppContainer profile, then drive the profile wire operations over one direct channel.
+ * @param mainCtx - unconfined composition used for host-side registry observations.
+ * @param options - deployment inputs, including the runner command, scratch root, and secret.
+ * @param observed - collects every profile this run ensured, by name mapped to its SID, for cleanup.
+ * @param runTag - per-run suffix for files this run creates outside the acceptance root.
+ * @param lifecycle - run-wide cancellation.
+ * @param redact - removes secret values from reports.
+ * @returns one result per confined scenario, in {@link CONFINED_SCENARIO_NAMES} order.
+ * @throws Error when the confined composition cannot load.
+ */
+async function runConfinedScenarios(
+  mainCtx: Context,
+  options: CliOptions,
+  observed: Map<string, string>,
+  runTag: string,
+  lifecycle: AbortController,
+  redact: (text: string) => string,
+): Promise<ScenarioResult[]> {
+  const confineCtx = await bootConfineComposition(options)
+  try {
+    const callTool = createToolCaller(confineCtx, lifecycle.signal)
+    const signal = () => scenarioSignal(lifecycle.signal)
+    const results: ScenarioResult[] = []
+
+    results.push(await executeScenario('confine-allowed', redact, async () => {
+      const inside = win32.join(options.root, 'confine-inside.txt')
+      const result = await callTool('pwsh', {
+        description: 'Write inside the confined workspace',
+        command: `Set-Content -LiteralPath '${quotePowerShell(inside)}' -Value 'confined-ok'`,
+      })
+      const text = successfulText(result, 'confined pwsh call')
+      const facts = readSandboxFacts(result)
+      expect(facts !== undefined, `the confined call published no sandbox facts: ${JSON.stringify(result.value)}`)
+      expect(facts.mode === 'workspace-write', `the confined call ran in ${facts.mode}, expected workspace-write`)
+      expect(!facts.denied, `the confined in-workspace write was reported as denied: ${JSON.stringify(text)}`)
+      expect(facts.enforcement === 'full', `the confinement reported ${String(facts.enforcement)} enforcement, expected full`)
+      expect(!text.includes('[sandbox:'), `a successful confined write carried a denial marker: ${JSON.stringify(text)}`)
+      const readback = successfulText(await callTool('read', { file_path: inside }), 'confined read call')
+      expect(readback.includes('confined-ok'), `the confined write did not persist: ${JSON.stringify(readback)}`)
+      return 'confined workspace-write write succeeded (enforcement "full", denied:false), the file reads back, and no denial marker appears'
+    }))
+
+    results.push(await executeScenario('confine-denied', redact, async () => {
+      const outside = win32.join(PUBLIC_DIR, `dsh_ac_denied_${runTag}.txt`)
+      const result = await callTool('pwsh', {
+        description: 'Write outside the confined workspace',
+        command: `Set-Content -LiteralPath '${quotePowerShell(outside)}' -Value 'should-not-exist'`,
+      })
+      const text = successfulText(result, 'confined pwsh call outside the workspace')
+      const facts = readSandboxFacts(result)
+      expect(facts !== undefined, `the outside write published no sandbox facts: ${JSON.stringify(result.value)}`)
+      expect(facts.denied, `the outside write published denied:false: ${JSON.stringify(text)}`)
+      expect(
+        text.includes('[sandbox: file access denied under workspace-write mode]'),
+        `model-visible text omitted the denial marker: ${JSON.stringify(text)}`,
+      )
+      expect(text.includes('Access to the path'), `model-visible text omitted the OS denial: ${JSON.stringify(text)}`)
+      expect(text.includes('[exit code: 1]'), `model-visible text omitted the non-zero exit: ${JSON.stringify(text)}`)
+      const present = await shellText(
+        mainCtx,
+        `[System.IO.File]::Exists('${quotePowerShell(outside)}')`,
+        'the outside-file existence check',
+      )
+      expect(present === 'False', `the denied write still created ${outside}`)
+      return `outside write denied under workspace-write (exit 1, denied:true) with the model-visible marker; ${outside} was not created`
+    }))
+
+    results.push(await executeScenario('confine-child', redact, async () => {
+      const inside = win32.join(options.root, 'confine-child-inside.txt')
+      const outside = win32.join(PUBLIC_DIR, `dsh_ac_child_outside_${runTag}.txt`)
+      const result = await callTool('pwsh', {
+        description: 'Spawn confined children writing inside and outside the workspace',
+        command: confinedChildCommand(inside, outside),
+      })
+      const text = successfulText(result, 'confined child command')
+      expect(text.includes('insideExit=0'), `the inside child did not exit 0: ${JSON.stringify(text)}`)
+      expect(text.includes('insideExists=True'), `the inside child's file is missing: ${JSON.stringify(text)}`)
+      const outsideExit = /outsideExit=(\d+)/.exec(text)?.[1]
+      expect(outsideExit !== undefined && outsideExit !== '0', `the outside child exited ${String(outsideExit)}: ${JSON.stringify(text)}`)
+      expect(text.includes('outsideExists=False'), `the outside child created ${outside}: ${JSON.stringify(text)}`)
+      const facts = readSandboxFacts(result)
+      expect(facts !== undefined && facts.denied, `the inherited child denial missed the facts: ${JSON.stringify(text)}`)
+      expect(
+        text.includes('[sandbox: file access denied under workspace-write mode]'),
+        `model-visible text omitted the child denial marker: ${JSON.stringify(text)}`,
+      )
+      return `spawned children inherit the AppContainer token: inside write succeeded (exit 0, file present), outside write denied (exit ${outsideExit}, file absent) with the model-visible marker`
+    }))
+
+    results.push(await executeScenario('profile-sweep', redact, async () => {
+      // One direct channel drives the profile wire operations without the provider, so its close
+      // also exercises the helper's per-channel release. The agentless-key observation collects
+      // the profile SID the earlier scenarios granted through the provider, because the
+      // deterministic derivation answers the same handle for the same key on the shared manager.
+      const sweepKey = `dsh-driver-sweep-${runTag}`
+      const sweepName = appContainerProfileName(sweepKey)
+      const channel = await withinScenario(
+        connectEndpointChannel({
+          host: options.host,
+          port: options.port,
+          secret: options.secret,
+          timeoutMs: CONNECT_TIMEOUT_MS,
+        }),
+        'the profile-sweep channel',
+        signal(),
+      )
+      const session = new EndpointSession({ channel })
+      try {
+        const agentless = readProfileAnswer(
+          await callProfile(session, APP_CONTAINER_PROFILE_ENSURE, AGENTLESS_PROFILE_KEY, signal()),
+        )
+        expect(agentless !== undefined, 'the agentless ensure answer carried no profile handle')
+        expect(
+          agentless.name === appContainerProfileName(AGENTLESS_PROFILE_KEY),
+          `the agentless ensure derived ${agentless.name}, not the deterministic profile name`,
+        )
+        expect(agentless.sid.startsWith('S-1-15-2-'), `profile SID ${agentless.sid} is not an AppContainer SID`)
+        observed.set(agentless.name, agentless.sid)
+        const first = readProfileAnswer(await callProfile(session, APP_CONTAINER_PROFILE_ENSURE, sweepKey, signal()))
+        expect(first !== undefined, `the sweep ensure answer carried no profile handle: ${JSON.stringify(first)}`)
+        expect(first.name === sweepName, `ensure derived ${first.name}, expected ${sweepName}`)
+        expect(first.sid.startsWith('S-1-15-2-'), `profile SID ${first.sid} is not an AppContainer SID`)
+        observed.set(first.name, first.sid)
+        expect(
+          await mappingCount(mainCtx, first.name) === '1',
+          `the live profile ${first.name} has no registry mapping on the endpoint machine`,
+        )
+        const released = await callProfile(session, APP_CONTAINER_PROFILE_RELEASE, sweepKey, signal())
+        expect(
+          typeof released === 'object' && released !== null && !Array.isArray(released) && released.released === true,
+          `the release answer did not confirm deletion: ${JSON.stringify(released)}`,
+        )
+        expect(
+          await mappingCount(mainCtx, first.name) === '0',
+          `the released profile ${first.name} still appears in the AppContainer mappings registry`,
+        )
+        const adopted = readProfileAnswer(await callProfile(session, APP_CONTAINER_PROFILE_ENSURE, sweepKey, signal()))
+        expect(
+          adopted !== undefined && adopted.name === first.name && adopted.sid === first.sid,
+          `re-ensure after release changed the profile identity: ${JSON.stringify(adopted)} vs ${JSON.stringify(first)}`,
+        )
+      } finally {
+        // Closing the channel while the re-adopted sweep profile is live runs the helper's
+        // per-channel release, and the awaited close settles it before the observation below.
+        await withinScenario(session.close(), 'the profile-sweep session close', signal())
+      }
+      expect(
+        await mappingCount(mainCtx, sweepName) === '0',
+        `the channel close left ${sweepName} in the AppContainer mappings registry`,
+      )
+      const marker = win32.join(options.root, 'profile-sweep-inside.txt')
+      const write = await callTool('pwsh', {
+        description: 'Write inside the workspace after the sweep released the profile',
+        command: `Set-Content -LiteralPath '${quotePowerShell(marker)}' -Value 'sweep-ok'`,
+      })
+      const writeText = successfulText(write, 'post-release confined write')
+      const facts = readSandboxFacts(write)
+      expect(facts !== undefined && !facts.denied, `the post-release write was denied: ${JSON.stringify(writeText)}`)
+      return `ensure created ${sweepName} beside the provider's agentless profile; its registry mapping appeared while live and vanished on release; re-ensure adopted the same SID; the channel close released it with no mapping residue; a confined write still succeeds`
+    }))
+
+    return results
+  } finally {
+    await confineCtx.fiber.dispose()
+  }
+}
+
+/**
+ * Remove the ACE grants and directories the confinement scenarios left on the endpoint machine.
+ * The runner grants the profile SID on the workspace and creates its scratch directory, and both
+ * outlive the confined processes, so the driver removes exactly what its runs granted or created.
+ * Failures are reported on stderr without failing scenarios: a leftover grant stays inside the
+ * acceptance workspace.
+ * @param ctx - unconfined composition whose shell service runs the cleanup.
+ * @param root - configured Windows root whose grants to remove.
+ * @param scratchRoot - directory holding the per-profile scratch directories.
+ * @param profiles - observed profile handles by name, whose SID grants and scratch to remove.
+ * @param files - run-owned files under the root to delete.
+ */
+async function cleanupConfinement(
+  ctx: Context,
+  root: string,
+  scratchRoot: string,
+  profiles: ReadonlyMap<string, string>,
+  files: readonly string[],
+): Promise<void> {
+  const removals = files.map(file => `Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath '${quotePowerShell(file)}'`)
+  for (const [name, sid] of profiles) {
+    removals.push(`icacls '${quotePowerShell(root)}' /remove "*${sid}" | Out-Null`)
+    removals.push(`icacls '${quotePowerShell(scratchRoot)}' /remove "*${sid}" | Out-Null`)
+    removals.push(`Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath '${quotePowerShell(win32.join(scratchRoot, name))}'`)
+  }
+  if (removals.length === 0) return
+  try {
+    await shellText(ctx, `${removals.join('; ')}; 'cleaned'`, 'the confinement cleanup')
+  } catch (error) {
+    process.stderr.write(`verify-windows-endpoint: confinement cleanup failed: ${describeError(error)}\n`)
+  }
+  await removeRemoteDirectoryWhenEmpty(ctx, scratchRoot)
+}
+
+/**
  * Run every live scenario and the schema-invariance comparisons.
  * @param ctx - endpoint composition.
  * @param options - deployment inputs.
  * @param lifecycle - run-wide cancellation.
  * @param secret - validated pre-shared secret.
  * @param redact - removes secret values from reports.
- * @returns one result per scenario, in {@link SCENARIO_NAMES} order.
+ * @returns one result per scenario, in {@link SCENARIO_NAMES} order; confined scenarios are SKIP
+ *   without the confinement runner command.
  */
 async function runScenarios(
   ctx: Context,
@@ -825,6 +1327,10 @@ async function runScenarios(
     if (localCtx !== undefined) await localCtx.fiber.dispose()
   }
 
+  for (const name of CONFINED_SCENARIO_NAMES) {
+    results.push(skipScenario(name))
+  }
+
   return results
 }
 
@@ -884,22 +1390,39 @@ async function cleanupRemote(ctx: Context, filePath: string, notesDir: string, c
  * Print the scenario results in the selected format and return the process exit status.
  * @param results - scenario outcomes in execution order.
  * @param json - whether to print one JSON object instead of lines.
- * @returns {@link EXIT_PASS} when every scenario passed, else {@link EXIT_SCENARIO_FAILURE}.
+ * @returns {@link EXIT_PASS} when no scenario failed, else {@link EXIT_SCENARIO_FAILURE};
+ *   skipped confinement scenarios keep their names in the report without failing the run.
  */
 function report(results: readonly ScenarioResult[], json: boolean): number {
   const passed = results.filter(result => result.status === 'PASS').length
+  const skipped = results.filter(result => result.status === 'SKIP').length
   const total = results.length
   if (json) {
     process.stdout.write(`${JSON.stringify({
       passed,
+      skipped,
       total,
       scenarios: results.map(result => ({ name: result.name, status: result.status, detail: result.detail })),
     }, null, 2)}\n`)
   } else {
     for (const result of results) process.stdout.write(`${result.status} ${result.name} | ${result.detail}\n`)
-    process.stdout.write(`SUMMARY ${passed}/${total} scenarios passed\n`)
+    process.stdout.write(`SUMMARY ${passed}/${String(total - skipped)} scenarios passed (${String(skipped)} skipped)\n`)
   }
-  return passed === total ? EXIT_PASS : EXIT_SCENARIO_FAILURE
+  return results.every(result => result.status !== 'FAIL') ? EXIT_PASS : EXIT_SCENARIO_FAILURE
+}
+
+/**
+ * Report every scenario as not run when the run could not reach the endpoint or prepare the
+ * workspace: the base scenarios fail, and the confined ones fail or skip with their own reason.
+ * @param options - deployment inputs, which decide whether the confined scenarios run at all.
+ * @param detail - the shared failure text naming why nothing ran.
+ * @returns one result per scenario, in report order.
+ */
+function notRunResults(options: CliOptions, detail: string): ScenarioResult[] {
+  const failed = (names: readonly string[]): ScenarioResult[] =>
+    names.map(name => ({ name, status: 'FAIL' as const, detail: `not run: ${detail}` }))
+  const confined = options.runnerCommand.length > 0 ? failed(CONFINED_SCENARIO_NAMES) : CONFINED_SCENARIO_NAMES.map(skipScenario)
+  return [...failed(SCENARIO_NAMES), ...confined]
 }
 
 /**
@@ -908,11 +1431,11 @@ function report(results: readonly ScenarioResult[], json: boolean): number {
  * @returns the process exit status.
  */
 async function main(argv: readonly string[]): Promise<number> {
-  let options: CliOptions
+  let parsed: ParsedArguments
   let secret: string
   try {
-    options = parseArguments(argv)
-    secret = readSecret(options.secretFile)
+    parsed = parseArguments(argv)
+    secret = readSecret(parsed.secretFile)
   } catch (error) {
     if (error instanceof HelpRequested) {
       process.stdout.write(USAGE)
@@ -924,6 +1447,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     throw error
   }
+  const options: CliOptions = { ...parsed, secret }
 
   const lifecycle = new AbortController()
   const interrupt = (): void => { lifecycle.abort(new Error('interrupted')) }
@@ -939,6 +1463,16 @@ async function main(argv: readonly string[]): Promise<number> {
   let results: ScenarioResult[] = []
   let reachedEndpoint = false
   let prepared = false
+  let confinedRan = false
+  const confinementObserved = new Map<string, string>()
+  const runTag = randomUUID().replace(/-/g, '').slice(0, 10)
+  const confinementFiles = [
+    win32.join(options.root, 'confine-inside.txt'),
+    win32.join(options.root, 'confine-child-inside.txt'),
+    win32.join(options.root, 'profile-sweep-inside.txt'),
+    win32.join(PUBLIC_DIR, `dsh_ac_denied_${runTag}.txt`),
+    win32.join(PUBLIC_DIR, `dsh_ac_child_outside_${runTag}.txt`),
+  ]
   try {
     ctx = await bootEndpointComposition(options, secret)
     try {
@@ -947,31 +1481,65 @@ async function main(argv: readonly string[]): Promise<number> {
     } catch (error) {
       const detail = truncateDetail(redact(`endpoint unreachable at ${options.host}:${String(options.port)}: ${describeError(error)}`))
       process.stderr.write(`verify-windows-endpoint: ${detail}\n`)
-      results = SCENARIO_NAMES.map(name => ({ name, status: 'FAIL', detail: `not run: ${detail}` }))
+      results = notRunResults(options, detail)
     }
     if (reachedEndpoint) {
       try {
-        await prepareWorkspace(ctx, options.root, notesDir, createdDir)
+        await prepareWorkspace(
+          ctx,
+          options.root,
+          notesDir,
+          createdDir,
+          options.runnerCommand.length > 0 ? options.scratchRoot : undefined,
+        )
         prepared = true
       } catch (error) {
         const detail = truncateDetail(redact(`workspace preparation failed: ${describeError(error)}`))
         process.stderr.write(`verify-windows-endpoint: ${detail}\n`)
-        results = SCENARIO_NAMES.map(name => ({ name, status: 'FAIL', detail: `not run: ${detail}` }))
+        results = notRunResults(options, detail)
       }
     }
-    if (prepared) results = await runScenarios(ctx, options, lifecycle, secret, redact)
+    if (prepared) {
+      results = await runScenarios(ctx, options, lifecycle, secret, redact)
+      if (options.runnerCommand.length > 0) {
+        confinedRan = true
+        try {
+          const confined = await runConfinedScenarios(
+            ctx,
+            options,
+            confinementObserved,
+            runTag,
+            lifecycle,
+            redact,
+          )
+          results = [...results.slice(0, SCENARIO_NAMES.length), ...confined]
+        } catch (error) {
+          const detail = truncateDetail(redact(`confined scenarios failed: ${describeError(error)}`))
+          process.stderr.write(`verify-windows-endpoint: ${detail}\n`)
+          const failed = CONFINED_SCENARIO_NAMES.map(name => ({ name, status: 'FAIL' as const, detail: `not run: ${detail}` }))
+          results = [...results.slice(0, SCENARIO_NAMES.length), ...failed]
+        }
+      }
+    }
   } catch (error) {
     const detail = truncateDetail(redact(describeError(error)))
     process.stderr.write(`verify-windows-endpoint: ${detail}\n`)
     const reported = new Set(results.map(result => result.name))
     results = [
       ...results,
-      ...SCENARIO_NAMES
+      ...ALL_SCENARIO_NAMES
         .filter(name => !reported.has(name))
         .map(name => ({ name, status: 'FAIL' as const, detail: `not run: ${detail}` })),
     ]
   } finally {
     if (ctx !== undefined) {
+      if (confinedRan) {
+        try {
+          await cleanupConfinement(ctx, options.root, options.scratchRoot, confinementObserved, confinementFiles)
+        } catch (error) {
+          process.stderr.write(`verify-windows-endpoint: confinement cleanup failed: ${describeError(error)}\n`)
+        }
+      }
       if (prepared) {
         try {
           await cleanupRemote(ctx, filePath, notesDir, createdDir)

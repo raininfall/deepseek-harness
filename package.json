@@ -106,6 +106,7 @@
     "check:ci:consumers-prebuilt": "tsx scripts/run-gates.ts ci-consumers-prebuilt",
     "check:ci:web-snapshot-prebuilt": "tsx scripts/run-gates.ts ci-web-snapshot-prebuilt",
     "check:windows-wine": "bash scripts/wine-windows-gates.sh",
+    "verify:windows-endpoint": "tsx scripts/verify-windows-endpoint.ts",
     "check:ci:windows-blocking": "tsx scripts/run-gates.ts ci-windows-blocking",
     "check:ci:windows-complete": "tsx scripts/run-gates.ts ci-windows-complete",
     "check:ci:windows-observational-ready": "tsx scripts/run-gates.ts ci-windows-observational-ready",

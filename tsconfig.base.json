@@ -304,6 +304,7 @@
       "@deepseek-ai/dsh-agent/brand": ["./packages/core/agent/src/brand.ts"],
       "@deepseek-ai/dsh-headless/startup": ["./packages/bundle/headless/src/startup.ts"],
       "@deepseek-ai/dsh-web-app/startup": ["./packages/bundle/web-app/src/startup.ts"],
+      "@deepseek-ai/dsh-pwsh-endpoint/sandbox": ["./packages/experimental/pwsh-endpoint/src/sandbox.ts"],
       "@deepseek-ai/dsh-windows-endpoint/runner": ["./packages/experimental/windows-endpoint/src/appcontainer-runner.ts"],
       "@deepseek-ai/dsh-windows-endpoint/sandbox": ["./packages/experimental/windows-endpoint/src/appcontainer-sandbox.ts"],
       "@deepseek-ai/dsh-client-*/client": ["./packages/client/*/src/client"],
