@@ -86,24 +86,27 @@ const DESCRIPTION_HEAD =
   'Record and update a task list to plan multi-step work and show progress; skip it for trivial '
   + 'single-step tasks. Add one todo per concrete step before you start. '
 
+const DESCRIPTION_UPDATE =
+  'Update the list as each step starts and finishes: mark the step you are about to start '
+  + '`in_progress`, and mark it `completed` as soon as it finishes, before starting the next. '
+  + 'Do not wait until the end to batch status updates. '
+
 const DESCRIPTION_PARALLEL =
-  'While work remains, keep the todos being worked on `in_progress`, several only when work runs in parallel. '
+  'While work remains, keep the todos being worked on `in_progress`, several only when work runs in parallel.'
 
 const DESCRIPTION_SINGLE =
-  'While work remains, keep exactly one todo `in_progress`. '
-
-const DESCRIPTION_TAIL = 'Mark each todo `completed` as soon as it is done.'
+  'While work remains, keep exactly one todo `in_progress`.'
 
 /**
- * The model-facing description for one activation. The active-status clause is the only part that
- * varies, because it is the only instruction the parallel policy changes.
+ * The model-facing description for one activation. The update-cadence clause is shared; only the
+ * active-status clause varies with the parallel policy.
  * @param allowParallel - whether several todos may be `in_progress` at once.
  * @returns the composed tool description.
  */
 function describe(allowParallel: boolean): string {
   return DESCRIPTION_HEAD
+    + DESCRIPTION_UPDATE
     + (allowParallel ? DESCRIPTION_PARALLEL : DESCRIPTION_SINGLE)
-    + DESCRIPTION_TAIL
 }
 
 /**

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-tool-todo` 为 agent（智能体）提供一份可用于规划的结构化任务列表：把多步工作拆成具体任务、标记正在进行的工作、完成后逐项勾掉。列表跨轮次、跨重新打开的会话持续存在，agent 与 UI 始终看到最新计划。一个开关控制是否允许多个任务同时 `in_progress`，可选的 `reminder` 策略（默认关闭）则在列表未更新且经历指定条数 assistant 步骤后，注入围绕第一个未完成条目截取的有界列表片段。每次更新整体替换列表，只有拥有该列表的 agent 会话才能修改。
+`dsh-tool-todo` 为 agent（智能体）提供一份可用于规划的结构化任务列表：把多步工作拆成具体任务、每个任务开始时标记为 `in_progress`、完成时立即标记为 `completed`。列表跨轮次、跨重新打开的会话持续存在，agent 与 UI 始终看到最新计划。一个开关控制是否允许多个任务同时 `in_progress`，可选的 `reminder` 策略（默认关闭）则在列表未更新且经历指定条数 assistant 步骤后，注入围绕第一个未完成条目截取的有界列表片段。每次更新整体替换列表，只有拥有该列表的 agent 会话才能修改。
 
 ## 目录
 
@@ -140,7 +140,7 @@ agent 每次更新都发送完整列表；新列表替换旧列表，因此没�
 
 #### 模型看到什么
 
-模型会看到生成的 [`todo_write` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-todo)：一个对象，含一个必填的 `todos` 数组，元素为 `{ content, status }`，其中 `status` 为 `pending`、`in_progress` 或 `completed`。`todos` 描述说明每次调用都会替换整个列表；工具描述中的活跃状态条款跟随 `allowParallelInProgress`。
+模型会看到生成的 [`todo_write` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-todo)：一个对象，含一个必填的 `todos` 数组，元素为 `{ content, status }`，其中 `status` 为 `pending`、`in_progress` 或 `completed`。`todos` 描述说明每次调用都会替换整个列表；工具描述要求在每个步骤开始和结束时更新状态，其活跃状态条款跟随 `allowParallelInProgress`。
 
 #### Token 影响
 

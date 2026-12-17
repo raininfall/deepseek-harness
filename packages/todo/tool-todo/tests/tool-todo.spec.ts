@@ -204,6 +204,15 @@ describe('dsh-tool-todo', () => {
     })
   })
 
+  it('requires status updates when each step starts and finishes', async () => {
+    const ctx = await setup(true)
+    const description = ctx.tools.getAll().find(s => s.name === 'todo_write')!.description
+    expect(description).toContain('Update the list as each step starts and finishes')
+    expect(description).toContain('mark the step you are about to start `in_progress`')
+    expect(description).toContain('mark it `completed` as soon as it finishes, before starting the next')
+    expect(description).toContain('Do not wait until the end to batch status updates')
+  })
+
   it.each([
     { label: 'empty content', todos: [{ content: '   ', status: 'pending' }], fragment: 'non-empty' },
     { label: 'duplicate content', todos: [{ content: 'dup', status: 'pending' }, { content: 'dup', status: 'completed' }], fragment: 'duplicate' },
