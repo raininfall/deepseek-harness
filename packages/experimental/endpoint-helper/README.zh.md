@@ -135,7 +135,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 
 ### 验证
 
-`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本。在仓库检出目录中针对已启动的 helper 运行它；它会通过一条真实的认证通道覆盖进程原语与各请求族。[Windows 执行端点子系统](../../../docs/subsystems/windows-endpoint.zh.md#deployment)给出完整的部署顺序，以及本包服务的验收标准。
+`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本。在仓库检出目录中针对已启动的 helper 运行它；它会通过一条真实的认证通道覆盖进程原语、各请求族与 AppContainer profile 操作。[Windows 执行端点子系统](../../../docs/subsystems/windows-endpoint.zh.md#deployment)给出完整的部署顺序，以及本包服务的验收标准。
 
 -----
 

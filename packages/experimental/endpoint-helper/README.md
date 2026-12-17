@@ -135,7 +135,7 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 
 ### Verification
 
-`scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver. Run it from the repository checkout against a started helper; it exercises the process primitives and the filesystem and subprocess families over a real authenticated channel. The [Windows execution endpoint subsystem](../../../docs/subsystems/windows-endpoint.md#deployment) states the complete deployment sequence and the acceptance criteria this package serves.
+`scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver. Run it from the repository checkout against a started helper; it exercises the process primitives, the filesystem and subprocess families, and the AppContainer profile operations over a real authenticated channel. The [Windows execution endpoint subsystem](../../../docs/subsystems/windows-endpoint.md#deployment) states the complete deployment sequence and the acceptance criteria this package serves.
 
 -----
 

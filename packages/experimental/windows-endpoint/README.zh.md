@@ -114,7 +114,7 @@ handle 由 helper 分配，只在其产生的连接上有意义。结算后的 h
 - **Job 分配发生在进程创建之后**——进程先启动，helper 随后把它放进 Job；该窗口内创建的子孙进程会留在 Job 之外，从而躲过 kill。仓库的普通 Windows 运行器用挂起创建消除了这个窗口；要做到同样效果，helper 需要在内部使用 `CreateProcess` 及其管道，而不是 Node 的 spawn。实践上进程启动远长于这次分配。
 - **命令行被切分而非原样透传**——helper 应用 `CommandLineToArgvW` 规则，并让 Node 重新给每个参数加引号，因为 Node 的 Windows spawn 无法重现可执行路径含空格的原样命令行。引号仍归 host：同一个参数表到达子进程。会检查原始 `GetCommandLineW` 文本的程序看到的是规范化形式。
 - **单 host、静态对称密钥**——一个对称密钥双向认证双方，没有前向保密，轮换靠修改 helper 文件与 host 配置。第二个 host、按 host 审计或轮换需求会把端点升级为 mTLS。
-- **需要显式挂载带约束的 executor 入口**——[`dsh-pwsh-endpoint/sandbox`](../pwsh-endpoint/README.zh.md#confining-remote-commands) 会挂载本 provider 并包装每条命令的参数表；不带的 `dsh-pwsh-endpoint` 入口仍以连接用户身份启动命令，且尚无用例在真实驱动上跑过带约束的路径。
+- **需要显式挂载带约束的 executor 入口**——[`dsh-pwsh-endpoint/sandbox`](../pwsh-endpoint/README.zh.md#confining-remote-commands) 会挂载本 provider 并包装每条命令的参数表；不带的 `dsh-pwsh-endpoint` 入口仍以连接用户身份启动命令。`pnpm run verify:windows-endpoint --runner-command <argv>` 会针对在线 helper 运行带约束的路径。
 - **AppContainer 文件约束的边界**——只应用 workspace、每 profile scratch 目录与 hosts 文件读取授权。网络出口与注册表写入不受约束；shell 在命令运行前需要的读取若没有 ACE 覆盖，会表现为不透明的启动失败；helper 删除 profile 时不会撤销 profile SID 的目录授权。
 - **不重连、不重放**——连接丢失会结算它承载的每个进程。恢复是 provider 的职责，因为重放一次 `spawn` 会再启动一个进程。
 - **Job ABI 面向 64 位 Windows**——扩展限制记录与 handle 宽度覆盖仓库当前的 Windows 目标；另一种指针宽度需要重新评审绑定表。

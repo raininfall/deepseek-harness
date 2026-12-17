@@ -28,7 +28,7 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 **Executor：pwsh。** host 拼好 `pwsh -NoLogo -NoProfile -NonInteractive -Command "<cmd>"`——等价于 `bash-local` 拼 `bash -c`——并发送完整命令行。helper 在启动前按 `CommandLineToArgvW` 规则切分该行：Node 的 Windows spawn 会不加引号地追加可执行文件 token，含空格的程序路径无法原样传递。引号仍归 host，因为同一个参数表到达子进程。`cmd` 延后。
 
-**Confinement 按 executor 入口显式选择——普通入口仍是现实风险。** 约束不会作为独立的线原语存在：AppContainer provider 在宿主机拼命令行之前包装命令的参数表。`@deepseek-ai/dsh-pwsh-endpoint/sandbox` 挂载该 provider，并发布与本地带约束 executor 相同的 sandbox 事实；不带 sandbox 的 `dsh-pwsh-endpoint` 入口仍以连接用户的完整 token 运行命令，因此挂载它的组合里，远端写入只受该 Windows 账户可达范围的限制。实测要求见下节「远端命令约束」；带约束的路径目前还没有 live 驱动场景。
+**Confinement 按 executor 入口显式选择——普通入口仍是现实风险。** 约束不会作为独立的线原语存在：AppContainer provider 在宿主机拼命令行之前包装命令的参数表。`@deepseek-ai/dsh-pwsh-endpoint/sandbox` 挂载该 provider，并发布与本地带约束 executor 相同的 sandbox 事实；不带 sandbox 的 `dsh-pwsh-endpoint` 入口仍以连接用户的完整 token 运行命令，因此挂载它的组合里，远端写入只受该 Windows 账户可达范围的限制。实测要求见下节「远端命令约束」；`scripts/verify-windows-endpoint.ts --runner-command` 会针对在线 helper 运行带约束的路径。
 
 **认证：PSK 走 `node:tls` 的 `pskCallback`。** helper 首跑生成 256-bit secret 并写入 ACL 收紧的私有文件；用户把它放进 host 配置字段，对应 POSIX helper 的 deployment-owned `helperHash`。不匹配即 TLS 握手失败，无未认证降级。复用仓库已证明的 [SSH 流安全选项](../../../../packages/ssh/ssh/src/stream-security.ts)。
 
@@ -118,7 +118,7 @@ Confinement 按入口显式选择，而普通入口仍是端点最尖锐的一�
 
 ## 验证
 
-[`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具、目录浏览器 browse 后端与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.0）上 13/13 通过：列目录、读、写、经 browse 后端新建目录、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。证据在 `build/live-evidence/windows-endpoint-helper/`。
+[`scripts/verify-windows-endpoint.ts`](../../../../scripts/verify-windows-endpoint.ts) 在宿主机启动真实组合，用面向模型的工具、目录浏览器 browse 后端与 subprocess seam 驱动 Windows 机器。在 N403060（Windows 11 Enterprise、Node 26.13.0、PowerShell 7.7.1）上 13 个基础场景通过：列目录、读、写、经 browse 后端新建目录、命令输出、退出码、allowed root 拒绝、启动 `where.exe` 并收集其输出、`resolveExecutable('where.exe')` 返回远端路径、错误 secret 握手失败，以及 `pwsh` 与文件系统定义在端点与本地组合之间逐字相同。传入 `--runner-command` 会启动第二个组合，其 executor 经 AppContainer provider 施加约束，共 17 个场景通过：新增 workspace root 内与 root 外的受限写入、派生子进程继承受限令牌，以及在在线 helper 上完成 `appcontainer-profile` 的创建、释放、收养与通道关闭清扫；不带该标志时受限场景报 SKIP，运行仍然通过。证据在 `build/live-evidence/windows-endpoint-helper/`。
 
 单元套件钉住 POSIX 宿主上无法实测的部分：帧编码、会话路由、命令行切分与引号往返、helper 对继承环境的清洗（形似凭据的名字与 `DSH_*` 名字被剔除、显式条目保留、且与 `dsh-subprocess` 公布的清洗定义一致）、helper 子进程环境合并（含移除标记）、subprocess provider 的 stdio 处置、终止、取消、断连，以及 helper 侧可执行文件查找。
 
@@ -126,7 +126,7 @@ Confinement 按入口显式选择，而普通入口仍是端点最尖锐的一�
 
 2026-12-16 在验收机上对构建后的 helper bundle 的私有 `--appcontainer-runner` 模式做了一次 live 运行，确认了 runner 路径：新 profile 的子进程在已授权的 workspace 内写入、读取 workspace 标记文件，对授权之外的写入收到 `Access is denied.`。探测 profile 与 scratch 目录随后已删除。
 
-AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tests/appcontainer-profile.spec.ts`（每会话复用、按派生 SID 接管、创建、SID 派生与绑定失败、释放与删除失败重试、遗留 profile 清扫、dispose、请求校验、扩展归属）与 `packages/experimental/endpoint-helper/tests/appcontainer-wiring.spec.ts`（启动清扫、扩展挂载、清扫与清理失败的日志）钉住。provider 与 runner 由 `appcontainer-sandbox.spec.ts`（profile 准备、参数表、错误映射、取消）与 `appcontainer-runner.spec.ts`（参数、模式到 ACL 的翻译、环境、授权、启动、清理）钉住；共享的属性列表启动路径由 `packages/subprocess/win32-process/tests/appcontainer-process.spec.ts` 钉住。带约束的端点 executor 入口由 `packages/experimental/pwsh-endpoint/tests/endpoint-sandbox.spec.ts` 钉住：该套件最后一段把同样的受约束场景分别交给本地带约束 executor 与经脚本化 subprocess 与 helper 的端点 executor，断言两者的工具结果携带相同的 sandbox 事实。目前还没有 live 驱动场景运行带约束的路径。
+AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tests/appcontainer-profile.spec.ts`（每会话复用、按派生 SID 接管、创建、SID 派生与绑定失败、释放与删除失败重试、遗留 profile 清扫、dispose、请求校验、扩展归属）与 `packages/experimental/endpoint-helper/tests/appcontainer-wiring.spec.ts`（启动清扫、扩展挂载、清扫与清理失败的日志）钉住。provider 与 runner 由 `appcontainer-sandbox.spec.ts`（profile 准备、参数表、错误映射、取消）与 `appcontainer-runner.spec.ts`（参数、模式到 ACL 的翻译、环境、授权、启动、清理）钉住；共享的属性列表启动路径由 `packages/subprocess/win32-process/tests/appcontainer-process.spec.ts` 钉住。带约束的端点 executor 入口由 `packages/experimental/pwsh-endpoint/tests/endpoint-sandbox.spec.ts` 钉住：该套件最后一段把同样的受约束场景分别交给本地带约束 executor 与经脚本化 subprocess 与 helper 的端点 executor，断言两者的工具结果携带相同的 sandbox 事实。驱动脚本的 `confine-allowed`、`confine-denied`、`confine-child` 与 `profile-sweep` 场景在真实机器上重复这些检查，其清理步骤会移除 runner 遗留在 workspace 与 scratch 根上的持久 ACL 授权。
 
 `fs.mkdir` 由 helper 套件（创建、已存在的 target、缺失的父目录）、wire 套件、TLS 往返（创建，以及再次创建返回 `FS_ALREADY_EXISTS`）与目录浏览器 provider 套件（路径段校验、规范根围栏、`directory-exists`、无法解析的 root、应答丢失后的未确认结果、畸形应答）覆盖。一个仅 Windows 的 Loader 组合测试经真实端点服务驱动列目录与新建。验收驱动的 `fs-mkdir` 场景经 browse 后端新建一个目录，用远端 `Test-Path -PathType Container` 确认远端把它报告为目录，并在重复同一新建时收到 `directory-exists`。
 
@@ -138,4 +138,4 @@ AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tes
 
 ## 延后项
 
-`cmd` executor、带约束端点路径的 live 驱动场景、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。
+`cmd` executor、多 host 认证（mTLS）、断线重连与重放语义、运行时标准输入与终端原语（因此 LSP server 与常驻 shell 仍在宿主机）、helper 的开机即启动或多账户监督（需要 Windows 服务或由管理员注册的任务）、远端 Session 的宿主用户全局指令根与 skill 根，以及远端机器上的 worktree 创建（远端池分配与经端点的 Git）。

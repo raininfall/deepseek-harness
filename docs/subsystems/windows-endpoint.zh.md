@@ -192,7 +192,7 @@ helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条
 
 ### 验收
 
-`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，经目录浏览器 browse 后端新建一个目录，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。运行 `pnpm exec tsx scripts/verify-windows-endpoint.ts --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS` 或 `FAIL`，最后打印 `SUMMARY <passed>/<total> scenarios passed`。
+`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，经目录浏览器 browse 后端新建一个目录，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。传入 `--runner-command '<node>;<bin.js>'` 会启动第二个挂载了受限执行器的组合并运行 AppContainer 场景：root 内的受限写入在完整强制下成功，root 外的受限写入报告沙箱拒绝标记，派生的子进程继承受限令牌，`appcontainer-profile` wire 操作在在线 helper 上创建、释放并收养配置文件。运行 `pnpm run verify:windows-endpoint --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS`、`FAIL` 或 `SKIP`，最后打印 `SUMMARY <passed>/<total> scenarios passed (<skipped> skipped)`。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
