@@ -14,9 +14,10 @@
  * AppContainer scenarios run against it: a confined write inside the workspace succeeds with full
  * enforcement facts, a confined write outside it surfaces the model-visible denial marker, a
  * confined command whose spawned child writes outside is denied through the inherited token, the
- * `appcontainer-profile` wire operations create, release, and adopt profiles, and the profile's
- * registry mapping appears while live and disappears after release. Without the flag those
- * scenarios report SKIP.
+ * absolute-path workflow of a `write` tool, a confined script run, and a `read` tool closes without
+ * a denial, and the `appcontainer-profile` wire operations create, release, and adopt profiles,
+ * with the profile's registry mapping appearing while live and disappearing after release. Without
+ * the flag those scenarios report SKIP.
  *
  * The two comparison compositions used by the schema-invariance scenarios mount the local
  * providers (`dsh-pwsh-local`, `dsh-fs-local`) with registration only; no local command runs and no
@@ -136,6 +137,7 @@ const CONFINED_SCENARIO_NAMES = [
   'confine-allowed',
   'confine-denied',
   'confine-child',
+  'confine-workflow',
   'profile-sweep',
 ] as const
 
@@ -966,6 +968,32 @@ async function runConfinedScenarios(
       return `spawned children inherit the AppContainer token: inside write succeeded (exit 0, file present), outside write denied (exit ${outsideExit}, file absent) with the model-visible marker`
     }))
 
+    results.push(await executeScenario('confine-workflow', redact, async () => {
+      // The sequence a model runs on the endpoint: `write` a script into the workspace, execute it
+      // through the confined shell by its absolute path, and `read` the file it produced. A
+      // container has no ambient traversal on the workspace's ancestors, so shell commands carry
+      // absolute paths; this scenario proves the absolute-path workflow closes end to end.
+      const script = win32.join(options.root, 'confine-workflow.ps1')
+      const output = win32.join(options.root, 'confine-workflow-out.txt')
+      const written = await callTool('write', {
+        file_path: script,
+        content: 'param([string]$Out)\nSet-Content -LiteralPath $Out -Value \'workflow-step-ok\'\nWrite-Output \'workflow-ran\'\n',
+      })
+      successfulText(written, 'confined workflow script write')
+      const run = await callTool('pwsh', {
+        description: 'Run the workspace script under confinement',
+        command: `& '${quotePowerShell(script)}' -Out '${quotePowerShell(output)}'`,
+      })
+      const runText = successfulText(run, 'confined workflow script run')
+      const facts = readSandboxFacts(run)
+      expect(facts !== undefined, `the confined script run published no sandbox facts: ${JSON.stringify(run.value)}`)
+      expect(!facts.denied, `the confined script run was reported as denied: ${JSON.stringify(runText)}`)
+      expect(runText.includes('workflow-ran'), `the confined script did not run: ${JSON.stringify(runText)}`)
+      const readback = successfulText(await callTool('read', { file_path: output }), 'confined workflow output read')
+      expect(readback.includes('workflow-step-ok'), `the script's output file is missing its content: ${JSON.stringify(readback)}`)
+      return 'write tool, confined absolute-path script execution, and read tool complete as one workflow with denied:false and no denial marker'
+    }))
+
     results.push(await executeScenario('profile-sweep', redact, async () => {
       // One direct channel drives the profile wire operations without the provider, so its close
       // also exercises the helper's per-channel release. The agentless-key observation collects
@@ -1469,6 +1497,8 @@ async function main(argv: readonly string[]): Promise<number> {
   const confinementFiles = [
     win32.join(options.root, 'confine-inside.txt'),
     win32.join(options.root, 'confine-child-inside.txt'),
+    win32.join(options.root, 'confine-workflow.ps1'),
+    win32.join(options.root, 'confine-workflow-out.txt'),
     win32.join(options.root, 'profile-sweep-inside.txt'),
     win32.join(PUBLIC_DIR, `dsh_ac_denied_${runTag}.txt`),
     win32.join(PUBLIC_DIR, `dsh_ac_child_outside_${runTag}.txt`),
