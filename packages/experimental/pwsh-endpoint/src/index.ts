@@ -30,7 +30,7 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { ENV_OVERRIDES } from '@deepseek-ai/dsh-pwsh-local'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess } from '@deepseek-ai/dsh-shell'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutionLocation, ShellProcess } from '@deepseek-ai/dsh-shell'
 import { logSpillFailure, OutputCollector, prepareManagedProcessBinding, type SpillFailureReporter } from '@deepseek-ai/dsh-subprocess-local/output'
 import { clampTimeout, deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { EndpointExecutionError, windowsCommandLine, type EndpointHandle, type EndpointSessionApi, type SpawnFields } from '@deepseek-ai/dsh-windows-endpoint'
@@ -152,6 +152,15 @@ export class PwshEndpointExecutor extends ShellExecutor {
     this.spillDir = binding.spillDir
     this.reportSpillFailure = binding.onSpillFailure
     ctx.effect(() => () => { this.dispose() })
+  }
+
+  /**
+   * Commands run on the machine behind the endpoint, not on the harness host;
+   * the shell tools publish this fact beside the sandbox facts.
+   * @returns `remote` for every command this executor runs.
+   */
+  override get executionLocation(): ShellExecutionLocation {
+    return 'remote'
   }
 
   /**

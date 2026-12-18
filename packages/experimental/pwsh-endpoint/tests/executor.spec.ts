@@ -49,6 +49,13 @@ afterEach(async () => {
   for (const cleanup of owned.reverse()) await cleanup()
 })
 
+describe('execution location', () => {
+  it('reports commands as running in a remote execution world', async () => {
+    const { executor } = await harness()
+    expect(executor.executionLocation).toBe('remote')
+  })
+})
+
 /** Executor configuration overrides a test may set. */
 type TestConfig = {
   readonly cwd?: string

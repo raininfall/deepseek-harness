@@ -94,7 +94,7 @@ Mount `@deepseek-ai/dsh-pwsh-endpoint/sandbox` in place of this package when rem
 
 ### Running commands
 
-Resolve and execute as with the local executor; a nonzero exit, a timeout, or a cancellation resolves descriptively, and only infrastructure failures reject.
+Resolve and execute as with the local executor; a nonzero exit, a timeout, or a cancellation resolves descriptively, and only infrastructure failures reject. `executionLocation` is `remote`, so the shell tool results carry `location: 'remote'` and the Session UI tags a settled row as remote; the confining entry's results also carry the sandbox mode the row shows.
 
 ```text
 const execution = await ctx.shell.execute(ctx.shell.resolve({ command: 'Get-ChildItem' }))

@@ -19,7 +19,7 @@
 - 'button "Think The user wants me to write a single `run_code` program that:"'
 - button "Tool call ×2 Run bash echo and catch missing file read" [expanded]
 - button "Source code"
-- button "Bash Echo CODE_ROUND_OK" [expanded]
+- button "Bash Echo CODE_ROUND_OK Workspace write" [expanded]
 - text: Done workspace echo CODE_ROUND_OK
 - button "Copy"
 - text: CODE_ROUND_OK

@@ -151,7 +151,7 @@ function killableProcess(): ShellProcess {
   return proc
 }
 
-async function setup(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string) {
+async function setup(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string, remote = false) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(PersistedSessionDataService)
@@ -161,10 +161,17 @@ async function setup(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(BashEnvPlugin, dshHome === undefined ? {} : { dshHome })
-  await ctx.plugin(FakeBash)
+  await ctx.plugin(remote ? RemoteFakeBash : FakeBash)
   await ctx.plugin(ToolPwsh, toolConfig)
   const bash = ctx.shell as FakeBash
   return { ctx, bash }
+}
+
+/** A fake executor in a remote execution world, for the location fact on tool results. */
+class RemoteFakeBash extends FakeBash {
+  override get executionLocation() {
+    return 'remote' as const
+  }
 }
 
 /** Full harness: the generic job runtime + its controller, then the pwsh tool. */
@@ -525,6 +532,7 @@ describe('execution through the bash seam', () => {
     expect(result.value).toEqual({
       kind: 'foreground',
       cwd: process.cwd(),
+      location: 'host',
       exitCode: 2,
       signal: null,
       timedOut: false,
@@ -534,6 +542,16 @@ describe('execution through the bash seam', () => {
       stderr: { text: 'err\n', truncated: false },
     })
     expect(text(result)).toBe('out\n[stderr]\nerr\n[exit code: 2]')
+  })
+
+  it('reports a remote executor in the result value and presentation metadata', async () => {
+    const { ctx, bash } = await setup({}, undefined, true)
+    bash.handler = () => runResult('ok\n')
+    const result = await call(ctx, 'pwsh', { command: 'Write-Output ok', description: 'say ok' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected pwsh success')
+    expect(result.value).toMatchObject({ kind: 'foreground', location: 'remote' })
+    expect(result.meta).toEqual({ cwd: process.cwd(), location: 'remote' })
   })
 
   it('renders a clean exit without a marker and an empty body as (no output)', async () => {
@@ -630,6 +648,18 @@ describe('per-call sandbox policy resolution', () => {
     const plain = await setup()
     await call(plain.ctx, 'pwsh', { command: 'Write-Output hi', description: 'say hi' })
     expect(plain.bash.requests[0]).not.toHaveProperty('sandboxPolicy')
+  })
+
+  it('records the sandbox facts in the presentation metadata', async () => {
+    const { ctx } = await setupSandboxed()
+    const result = await call(ctx, 'pwsh', { command: 'Write-Output hi', description: 'say hi' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected pwsh success')
+    expect(result.meta).toEqual({
+      cwd: process.cwd(),
+      location: 'host',
+      sandbox: { mode: 'read-only', denied: false, enforcement: 'full', runnerFailed: false },
+    })
   })
 
   it('fails load when a confining executor has no shared sandbox-policy resolver', async () => {
@@ -849,7 +879,7 @@ describe('background execution through the job runtime', () => {
     const started = await call(ctx, 'pwsh', { command: 'Write-Output bg-ok', description: 'test command', run_in_background: true })
     expect(started.isError).toBe(false)
     if (started.isError) throw new Error('expected background pwsh success')
-    expect(started.value).toEqual({ kind: 'background', jobId: currentId(ctx), cwd: process.cwd() })
+    expect(started.value).toEqual({ kind: 'background', jobId: currentId(ctx), cwd: process.cwd(), location: 'host' })
     expect(text(started)).toBe(`started background job ${currentId(ctx)}`)
 
     const read = await callUntilText(ctx, 'job_output', { job_id: currentId(ctx) }, 'bg-ok')
@@ -1303,7 +1333,7 @@ describe('resolved launch directory metadata', () => {
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected shell success')
       expect(result.value).toMatchObject({ cwd: directory })
-      expect(result.meta).toEqual({ cwd: directory })
+      expect(result.meta).toEqual({ cwd: directory, location: 'host' })
       expect(resolving).toHaveBeenCalledOnce()
       const expectedWorkdir = workdir === undefined ? current : win32.join(current, workdir)
       expect(resolving).toHaveBeenCalledWith(expect.objectContaining({ workdir: expectedWorkdir }))

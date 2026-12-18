@@ -44,6 +44,14 @@ export interface ShellSandboxInfo {
 }
 
 /**
+ * Where a shell executor runs commands: on the harness host, or on another
+ * machine reached through an execution endpoint. Consumers report this fact
+ * beside the sandbox facts so a Session with both local and remote tools can
+ * tell which machine ran a command.
+ */
+export type ShellExecutionLocation = 'host' | 'remote'
+
+/**
  * What the executor does when the deadline expires: `kill` stops the command
  * and classifies the result `timedOut` (the default), and `none` arms no
  * deadline at all, leaving the caller's signal and {@link ShellProcess.kill}

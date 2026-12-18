@@ -32,7 +32,7 @@ import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, v
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutionLocation, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
 import type { ProcessJobHooks } from './background.ts'
 import { parseExitStatus, renderJobRead, renderPromoted, renderResult } from './render.ts'
@@ -194,7 +194,7 @@ function resolveWorkdir(modelWorkdir: string | undefined, sessionCwd: string | u
 }
 
 /** Detach the executor DTO from readonly Service Definition types into plain JSON data. */
-function canonicalBashResult(result: ShellRunResult, cwd: string) {
+function canonicalBashResult(result: ShellRunResult, cwd: string, location: ShellExecutionLocation) {
   const output = (stream: ShellRunResult['stdout']) => ({
     text: stream.text,
     truncated: stream.truncated,
@@ -202,6 +202,7 @@ function canonicalBashResult(result: ShellRunResult, cwd: string) {
   })
   return {
     cwd,
+    location,
     exitCode: result.exitCode,
     signal: result.signal,
     timedOut: result.timedOut,
@@ -269,6 +270,7 @@ const BACKGROUND_OUTPUT_PROPERTIES = {
   kind: { type: 'string', required: true, const: 'background' },
   jobId: { type: 'string', required: true },
   cwd: { type: 'string', required: true },
+  location: { type: 'string', required: true, enum: ['host', 'remote'] },
 } as const
 
 export function apply(ctx: Context, config: Config = {}): void {
@@ -277,6 +279,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   // tools to collect and stop it, and the registry itself at execution time.
   const promoteOnTimeout = (config.promoteOnTimeout ?? true) && backgroundEnabled
   const defaultMode = ctx.shell.sandboxMode
+  // A local call runs in the shell executor's world; an environment-targeted
+  // call runs on the target machine, so its own result states `remote`.
+  const localLocation = ctx.shell.executionLocation
   const escalationModes: readonly SandboxMode[] = defaultMode === undefined ? [] : ESCALATION_TARGETS
   const sandboxPolicy: SandboxPolicyService | undefined = defaultMode === undefined ? undefined : ctx.get('sandboxPolicy')
   if (defaultMode !== undefined && sandboxPolicy === undefined) {
@@ -357,7 +362,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const job = environmentBash.start(target, {
         command: args.command, workdir: args.workdir, maxBytes: stdoutMaxBytes, sandboxPolicy: resolved,
       })
-      return { kind: 'background' as const, jobId: jobs.start({ ...jobIdentity(args, exec), run: job.run }), cwd: job.cwd }
+      return { kind: 'background' as const, jobId: jobs.start({ ...jobIdentity(args, exec), run: job.run }), cwd: job.cwd, location: 'remote' as const }
     }
     const spec = ctx.shell.resolve({ command: args.command, ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {} })
     try {
@@ -365,7 +370,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         command: args.command, workdir: args.workdir, timeoutMs: spec.timeoutMs, maxBytes: spec.stdoutMaxBytes,
         sandboxPolicy: resolved,
       }
-      return await environmentBash.run(target, exec.signal, request)
+      return { ...await environmentBash.run(target, exec.signal, request), location: 'remote' as const }
     } catch (error) {
       if (exec.signal.aborted) throw toolAborted()
       throw withEscalationHint(error, escalationModes)
@@ -445,6 +450,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return {
           kind: 'foreground' as const,
           cwd: spec.workdir,
+          location: localLocation,
           exitCode: null,
           signal: null,
           timedOut: true,
@@ -463,6 +469,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return {
           kind: 'promoted' as const,
           cwd: spec.workdir,
+          location: localLocation,
           jobId: attached.id,
           timeoutMs,
           output: renderJobRead(
@@ -484,7 +491,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
       const result = await process.result().catch((error: unknown) => { throw launchFailure(error, exec.signal) })
       const stopped = attached.stopped()
-      return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
+      return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir, localLocation), ...stopped !== undefined ? { stopped } : {} }
     }
     return defineTool({
       name: 'bash',
@@ -535,6 +542,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               properties: {
                 kind: { type: 'string', required: true, const: 'promoted' },
                 cwd: { type: 'string', required: true },
+                location: { type: 'string', required: true, enum: ['host', 'remote'] },
                 jobId: { type: 'string', required: true },
                 timeoutMs: { type: 'number', required: true },
                 output: { type: 'string', required: true },
@@ -546,6 +554,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               properties: {
                 kind: { type: 'string', required: true, const: 'foreground' },
                 cwd: { type: 'string', required: true },
+                location: { type: 'string', required: true, enum: ['host', 'remote'] },
                 exitCode: { required: true, oneOf: [{ type: 'integer' }, { type: 'null' }] },
                 signal: { required: true, oneOf: [{ type: 'string' }, { type: 'null' }] },
                 timedOut: { type: 'boolean', required: true },
@@ -595,7 +604,11 @@ export function apply(ctx: Context, config: Config = {}): void {
             text: renderResult(value as { kind: 'foreground' } & ShellRunResult, escalationModes),
           }]
         },
-        presentationMeta: (_args, value) => ({ cwd: value.cwd }),
+        presentationMeta: (_args, value) => ({
+          cwd: value.cwd,
+          location: value.location,
+          ...value.kind === 'foreground' && value.sandbox !== undefined ? { sandbox: value.sandbox } : {},
+        }),
       },
       environment: 'bound',
       async execute(args: BashToolArgs, exec) {
@@ -624,7 +637,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           // The caller owns cancellation until ctx.jobs commits detached ownership.
           if (exec.signal.aborted) throw toolAborted()
           const spec = ctx.shell.resolve({ ...request, onExpiry: 'none' })
-          return { kind: 'background' as const, jobId: startJob(jobs, args, exec, spec).id, cwd: spec.workdir }
+          return { kind: 'background' as const, jobId: startJob(jobs, args, exec, spec).id, cwd: spec.workdir, location: localLocation }
         }
         // A foreground call is a job the tool waits on, so the command is
         // visible and killable from the moment it starts and outlives the wait
@@ -649,7 +662,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           throw launchFailure(error, exec.signal)
         }
         if (result.aborted) throw toolAborted()
-        return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir) }
+        return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir, localLocation) }
       },
       presentCall: presentBashCall,
       presentResult: presentBashResult,

@@ -94,7 +94,7 @@ helper 归部署方所有：部署方用 256 位 secret 启动 `listenEndpointSe
 
 ### 运行命令
 
-与本地 executor 一样先 resolve 再 execute；非零退出、超时、取消都会带描述地 resolve，只有基础设施失败才 reject。
+与本地 executor 一样先 resolve 再 execute；非零退出、超时、取消都会带描述地 resolve，只有基础设施失败才 reject。`executionLocation` 为 `remote`，因此 shell 工具结果携带 `location: 'remote'`，Session UI 在已结束的行上标记远程；受限入口的结果还携带该行显示的沙箱模式。
 
 ```text
 const execution = await ctx.shell.execute(ctx.shell.resolve({ command: 'Get-ChildItem' }))

@@ -311,15 +311,18 @@ interface ToolOutputMap {
     kind: "background";
     jobId: string;
     cwd: string;
+    location: "host" | "remote";
   } | {
     kind: "promoted";
     cwd: string;
+    location: "host" | "remote";
     jobId: string;
     timeoutMs: number;
     output: string;
   } | {
     kind: "foreground";
     cwd: string;
+    location: "host" | "remote";
     exitCode: number | null;
     signal: string | null;
     timedOut: boolean;

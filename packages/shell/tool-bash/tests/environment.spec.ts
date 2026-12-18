@@ -277,9 +277,10 @@ describe.each(['in process', 'through a daemon'] as const)('environment bash %s'
     expect(result.isError).toBe(false)
     expect(text(result)).toBe(`${dir}\n[stderr]\nerr\n[exit code: 3]`)
     expect(result.value).toEqual({
-      kind: 'foreground', cwd: dir, exitCode: 3, signal: null, timedOut: false, aborted: false, timeoutMs: 10_000,
+      kind: 'foreground', cwd: dir, location: 'remote', exitCode: 3, signal: null, timedOut: false, aborted: false, timeoutMs: 10_000,
       stdout: { text: `${dir}\n`, truncated: false }, stderr: { text: 'err\n', truncated: false },
     })
+    expect(result.meta).toEqual({ cwd: dir, location: 'remote' })
   })
 
   it('resolves workdir against the target directory and defaults to the daemon directory', async () => {
@@ -443,7 +444,7 @@ describe('environment background bash', () => {
     const started = await callInEnvironment(ctx, { command, run_in_background: true }, dir)
     expect(text(started)).toMatch(/^started background job bash-[0-9a-f]{16}$/)
     const { jobId } = started.value as { jobId: JobId }
-    expect(started.value).toEqual({ kind: 'background', jobId, cwd: dir })
+    expect(started.value).toEqual({ kind: 'background', jobId, cwd: dir, location: 'remote' })
     expect(ctx.jobs.get(jobId)).toMatchObject({ kind: 'bash', label: command, status: 'running' })
     // The command waits for `go`, so it is still running: its output arrives once it exits.
     expect(text(await callJobs(ctx, 'job_output', { job_id: jobId }))).toBe('(no new output)\n[status: running]')
@@ -522,7 +523,7 @@ describe('environment background bash', () => {
     ctx = await setup('through a daemon', { jobs: true })
     const missing = await callInEnvironment(ctx, { command: 'pwd', workdir: 'missing', run_in_background: true }, dir)
     const { jobId } = missing.value as { jobId: JobId }
-    expect(missing.value).toEqual({ kind: 'background', jobId, cwd: path.join(dir, 'missing') })
+    expect(missing.value).toEqual({ kind: 'background', jobId, cwd: path.join(dir, 'missing'), location: 'remote' })
     expect(await settledOutput(ctx, jobId))
       .toBe(`(no new output)\n[status: failed, invalid arguments: workdir "${path.join(dir, 'missing')}" is not a directory in environment "build-host"]`)
     const absent = await callInEnvironment(ctx, { command: 'true', run_in_background: true }, dir, undefined, brandString<ToolEnvironmentId>('absent'))

@@ -17,7 +17,7 @@
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
 - button "Think The user wants me to run a simple bash command and reply with \"DONE\"."
-- button "Bash Echo the test string"
+- button "Bash Echo the test string Workspace write"
 - button "Think The command executed successfully and output \"WEB_E2E_OK\". I just need to reply with \"DONE\"."
 - paragraph: DONE
 - button "Copy"

@@ -414,6 +414,30 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(running({ argsRaw }))).not.toBeNull()
     expect(terminalCardModel(running({ name: 'pwsh', argsRaw }))).not.toBeNull()
   })
+
+  it('reads recorded execution facts and localizes their tags', () => {
+    const block = settled({ meta: { cwd: '/w', location: 'remote', sandbox: { mode: 'workspace-write', denied: false } } })
+    const model = terminalCardModel(block)!
+    expect(model.execution).toEqual({ location: 'remote', sandboxMode: 'workspace-write' })
+    expect(localizeTerminalCardModel(model, enT).badges).toEqual(['Remote', 'Workspace write'])
+    expect(localizeTerminalCardModel(model, t).badges).toEqual(['远程', '工作区内修改'])
+    // A host run shows its sandbox mode without a remote tag.
+    const local = terminalCardModel(settled({ meta: { location: 'host', sandbox: { mode: 'read-only' } } }))!
+    expect(localizeTerminalCardModel(local, enT).badges).toEqual(['Read only'])
+    // A recorded location without sandbox facts carries no mode tag.
+    expect(localizeTerminalCardModel(terminalCardModel(settled({ meta: { location: 'remote' } }))!, enT).badges)
+      .toEqual(['Remote'])
+    expect(localizeTerminalCardModel(terminalCardModel(settled({ meta: { location: 'host' } }))!, enT).badges)
+      .toEqual([])
+  })
+
+  it('keeps an unknown sandbox mode verbatim and ignores malformed execution metadata', () => {
+    const unknown = terminalCardModel(settled({ meta: { sandbox: { mode: 'custom-mode' } } }))!
+    expect(localizeTerminalCardModel(unknown, enT).badges).toEqual(['custom-mode'])
+    for (const meta of [null, 'text', [], { location: 'elsewhere' }, { sandbox: null }, { sandbox: [] }, { sandbox: { mode: '' } }]) {
+      expect(terminalCardModel(settled({ meta }))?.execution).toBeUndefined()
+    }
+  })
 })
 
 describe('chat row terminal body', () => {
@@ -531,6 +555,14 @@ describe('chat row terminal body', () => {
     expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('List files')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
   })
+
+  it('shows the recorded remote location and sandbox mode on the collapsed row', () => {
+    const view = render(<GenericToolCard {...ownerProps(settled({
+      meta: { cwd: '/w', location: 'remote', sandbox: { mode: 'workspace-write', denied: false } },
+    }))} />)
+    expect(view.getByText('远程')).toBeTruthy()
+    expect(view.getByText('工作区内修改')).toBeTruthy()
+  })
 })
 
 describe('BashRow terminal card', () => {
@@ -566,6 +598,14 @@ describe('BashRow terminal card', () => {
     }))} />)
     fireEvent.click(view.getByRole('button'))
     expect(view.getByText('a.ts  b.ts', RAW)).toBeTruthy()
+  })
+
+  it('shows the recorded remote location and sandbox mode on the collapsed row', () => {
+    const view = render(<BashRow {...rowProps(settled({
+      meta: { cwd: '/w', location: 'remote', sandbox: { mode: 'workspace-write', denied: false } },
+    }))} />)
+    expect(view.getByText('远程')).toBeTruthy()
+    expect(view.getByText('工作区内修改')).toBeTruthy()
   })
 
   // The row's running state and the card's run-state dot describe the same

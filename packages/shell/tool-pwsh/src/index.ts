@@ -35,7 +35,7 @@ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandb
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutionLocation, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { parseExitStatus } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
 import type { ProcessJobHooks } from './background.ts'
@@ -93,6 +93,8 @@ interface PwshToolArgs {
 interface PwshForegroundResult {
   cwd: string
   kind: 'foreground'
+  /** Where the command ran: this host, or the remote machine behind the executor. */
+  location: ShellExecutionLocation
   exitCode: number | null
   signal: NodeJS.Signals | null
   timedOut: boolean
@@ -202,7 +204,7 @@ function resolveWorkdir(modelWorkdir: string | undefined, sessionCwd: string | u
 }
 
 /** Detach the executor DTO from readonly Service Definition types into plain JSON data. */
-function canonicalPwshResult(result: ShellRunResult, cwd: string): PwshForegroundResult {
+function canonicalPwshResult(result: ShellRunResult, cwd: string, location: ShellExecutionLocation): PwshForegroundResult {
   const output = (stream: ShellRunResult['stdout']) => ({
     text: stream.text,
     truncated: stream.truncated,
@@ -211,6 +213,7 @@ function canonicalPwshResult(result: ShellRunResult, cwd: string): PwshForegroun
   return {
     cwd,
     kind: 'foreground',
+    location,
     exitCode: result.exitCode,
     signal: result.signal,
     timedOut: result.timedOut,
@@ -262,6 +265,7 @@ const BACKGROUND_OUTPUT_PROPERTIES = {
   kind: { type: 'string', required: true, const: 'background' },
   jobId: { type: 'string', required: true },
   cwd: { type: 'string', required: true },
+  location: { type: 'string', required: true, enum: ['host', 'remote'] },
 } as const
 /* jscpd:ignore-end */
 
@@ -272,6 +276,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   // tools to collect and stop it, and the registry itself at execution time.
   const promoteOnTimeout = (config.promoteOnTimeout ?? true) && backgroundEnabled
   const defaultMode = ctx.shell.sandboxMode
+  // The executor's execution world is a composition fact: every result this
+  // tool reports ran in it, including a background launch and a promotion.
+  const location = ctx.shell.executionLocation
   const escalationModes: readonly SandboxMode[] = defaultMode === undefined ? [] : ESCALATION_TARGETS
   const sandboxPolicy: SandboxPolicyService | undefined = defaultMode === undefined ? undefined : ctx.get('sandboxPolicy')
   if (defaultMode !== undefined && sandboxPolicy === undefined) {
@@ -397,6 +404,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return {
           kind: 'foreground' as const,
           cwd: spec.workdir,
+          location,
           exitCode: null,
           signal: null,
           timedOut: true,
@@ -415,6 +423,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return {
           kind: 'promoted' as const,
           cwd: spec.workdir,
+          location,
           jobId: attached.id,
           timeoutMs,
           output: renderPwshJobRead(
@@ -436,7 +445,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
       const result = await process.result().catch((error: unknown) => { throw launchFailure(error, exec.signal) })
       const stopped = attached.stopped()
-      return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
+      return { ...canonicalPwshResult(result, spec.workdir, location), ...stopped !== undefined ? { stopped } : {} }
     }
     /* jscpd:ignore-end */
     return defineTool({
@@ -494,6 +503,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               properties: {
                 kind: { type: 'string', required: true, const: 'promoted' },
                 cwd: { type: 'string', required: true },
+                location: { type: 'string', required: true, enum: ['host', 'remote'] },
                 jobId: { type: 'string', required: true },
                 timeoutMs: { type: 'number', required: true },
                 output: { type: 'string', required: true },
@@ -505,6 +515,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               properties: {
                 kind: { type: 'string', required: true, const: 'foreground' },
                 cwd: { type: 'string', required: true },
+                location: { type: 'string', required: true, enum: ['host', 'remote'] },
                 exitCode: { required: true, oneOf: [{ type: 'integer' }, { type: 'null' }] },
                 signal: { required: true, oneOf: [{ type: 'string' }, { type: 'null' }] },
                 timedOut: { type: 'boolean', required: true },
@@ -554,7 +565,11 @@ export function apply(ctx: Context, config: Config = {}): void {
               ? renderPwshPromoted(value)
               : renderPwshResult(value as RenderablePwshResult, escalationModes),
         }],
-        presentationMeta: (_args, value) => ({ cwd: value.cwd }),
+        presentationMeta: (_args, value) => ({
+          cwd: value.cwd,
+          location: value.location,
+          ...value.kind === 'foreground' && value.sandbox !== undefined ? { sandbox: value.sandbox } : {},
+        }),
       },
       /* jscpd:ignore-start -- the execute path mirrors dsh-tool-bash's by design (see the pwsh-tool-and-executor Agent Note). */
       async execute(args: PwshToolArgs, exec) {
@@ -583,7 +598,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           // The caller owns cancellation until ctx.jobs commits detached ownership.
           if (exec.signal.aborted) throw toolAborted()
           const spec = ctx.shell.resolve({ ...request, onExpiry: 'none' })
-          return { kind: 'background' as const, jobId: startJob(jobs, args, exec, spec).id, cwd: spec.workdir }
+          return { kind: 'background' as const, jobId: startJob(jobs, args, exec, spec).id, cwd: spec.workdir, location }
         }
         // A foreground call is a job the tool waits on, so the command is
         // visible and killable from the moment it starts and outlives the wait
@@ -608,7 +623,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           throw launchFailure(error, exec.signal)
         }
         if (result.aborted) throw toolAborted()
-        return canonicalPwshResult(result, spec.workdir)
+        return canonicalPwshResult(result, spec.workdir, location)
       },
       /* jscpd:ignore-end */
       /* jscpd:ignore-start -- the background call card mirrors presentBashCall's by design (Agent Note). */

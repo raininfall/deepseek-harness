@@ -54,7 +54,7 @@ kind: "package-reference"
 
 ### 运行命令
 
-工具执行 `bash -c <command>` 并返回合并后的输出。命令每次调用都运行在全新 shell 中，因此状态从不保留——请传 `workdir` 而不是 `cd`。非零退出以 `[exit code: N]` 报告给 agent 解读，而不是作为工具错误抛出。主动语态的 `description`（5–10 个词）在 UI 中标注该调用；schema 将它列在 `command` 前并要求模型先输出它，但不强制 JSON 成员顺序。`timeoutMs` 覆盖执行器的默认值与上限。超出执行器流上限的输出会被截断为尾部，完整输出保存到 spill 文件并报告其路径。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并用 `${VAR:?}` 保护此类路径中的变量。
+工具执行 `bash -c <command>` 并返回合并后的输出。命令每次调用都运行在全新 shell 中，因此状态从不保留——请传 `workdir` 而不是 `cd`。非零退出以 `[exit code: N]` 报告给 agent 解读，而不是作为工具错误抛出。主动语态的 `description`（5–10 个词）在 UI 中标注该调用；schema 将它列在 `command` 前并要求模型先输出它，但不强制 JSON 成员顺序。`timeoutMs` 覆盖执行器的默认值与上限。超出执行器流上限的输出会被截断为尾部，完整输出保存到 spill 文件并报告其路径。Session UI 在调用于执行环境运行时给已结束的行标上 `Remote`，并在沙箱执行器处理时标上本地化的沙箱模式。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并用 `${VAR:?}` 保护此类路径中的变量。
 
 <a id="running-long-commands-in-the-background"></a>
 ### 后台运行长时间命令
@@ -110,7 +110,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-前台与后台的结构化结果均包含 `cwd`，即执行器解析后的启动目录。持久化展示元数据携带同一值，使已结束的调用卡片保留该次调用使用的目录。命令内部的 `cd` 不会改变这个启动值；原生结果文本仍由 stdout、stderr 与状态标记组成。
+前台与后台的结构化结果均包含 `cwd`（执行器解析后的启动目录）与 `location`：由本机 shell 执行器运行的命令为 `host`，在执行环境中运行的为 `remote`。前台结果在沙箱执行器处理时还会携带 `sandbox` 事实。持久化展示元数据携带 `cwd`、`location` 与这些沙箱事实，使已结束的调用卡片保留它们；Session UI 会把记录的位置与本地化的模式渲染为行上的标签。命令内部的 `cd` 不会改变启动目录；原生结果文本仍由 stdout、stderr 与状态标记组成。
 
 本节解释工具背后的设计决策，并指出实现它们的代码位置；可观察行为已在[使用本包](#use-this-package)中完整说明。
 
@@ -198,7 +198,7 @@ Check the [exit code: N] marker on every bash result; investigate failures befor
 
 #### 模型看到什么
 
-renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[stopped: <reason>]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`dsh-bash-sandbox`](../bash-sandbox/README.zh.md)。结构化的 `sandbox` 字段带有 `mode`、`denied`、`enforcement`、`runnerFailed`，以及在执行环境中运行的调用所带的 `remote: true`——它标记这些事实由目标机器报告。受限的远程调用渲染同样的拒绝标记与升权提示。
+renderer 输出依数据而定的 stdout 尾部，再输出可选的 `[stderr]` 和 stderr 尾部。没有输出时，它精确输出 `(no output)`。条件行精确为 `[output truncated; full output: <path-or-(unavailable)>]`、`[sandbox: file access denied under <mode> mode]`、`[timed out after <timeoutMs>ms]`、`[stopped: <reason>]`、`[killed by signal: <signal>]` 与 `[exit code: <exitCode>]`；沙箱升权与 runner 故障行原文列于 [`dsh-bash-sandbox`](../bash-sandbox/README.zh.md)。结构化结果带有 `location`（本机 shell 执行器为 `host`，执行环境为 `remote`），以及 `sandbox` 字段的 `mode`、`denied`、`enforcement`、`runnerFailed`，和在执行环境中运行的调用所带的 `remote: true`——它标记这些事实由目标机器报告；PTC 程序在其生成的工具类型中看到这些字段。受限的远程调用渲染同样的拒绝标记与升权提示。
 
 #### Token 影响
 

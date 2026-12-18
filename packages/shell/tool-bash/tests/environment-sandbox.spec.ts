@@ -571,7 +571,7 @@ describe('environment background bash confinement', () => {
     // Without a target directory, the policy's root is the environment's default directory, which the job asks for first.
     const started = await callInEnvironment(ctx as Context, { command: 'ls', run_in_background: true })
     const { jobId } = started.value as { jobId: JobId }
-    expect(started.value).toEqual({ kind: 'background', jobId, cwd: '.' })
+    expect(started.value).toEqual({ kind: 'background', jobId, cwd: '.', location: 'remote' })
     expect((ctx as Context).jobs.kill(jobId, undefined, 'no longer needed')).toBe('requested')
     expect(await settledOutput(ctx as Context, jobId)).toBe('(no new output)\n[status: killed, stopped in environment "build-host"; no longer needed]')
     expect(fake.execs).toHaveLength(0)

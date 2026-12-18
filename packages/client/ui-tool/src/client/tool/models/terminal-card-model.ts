@@ -6,6 +6,7 @@ import { hasSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 import type { ToolCallBlock } from './tool-call-model.ts'
 import { parsedToolCall, singleResultText } from './raw-tool-call.ts'
 import { recordedAbsolutePath } from './recorded-path.ts'
+import { recordedExecution, type RecordedExecution } from './recorded-execution.ts'
 
 /**
  * Build the TerminalBlock display copy from the conversation locale seat —
@@ -52,11 +53,34 @@ export interface TerminalCardModel {
   copy:
     | { readonly kind: 'shell'; readonly command: string; readonly description: string | undefined }
     | { readonly kind: 'terminal-send'; readonly text: string; readonly sessionId: string }
+  /** Execution facts recorded on the settled result, absent while running and on old results. */
+  execution?: RecordedExecution
 }
 
 interface LocalizedTerminalCardModel {
   readonly card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
   readonly description: string | undefined
+  /** Localized execution tags shown on the row: remote location and sandbox mode, when recorded. */
+  readonly badges: readonly string[]
+}
+
+/** Localize one recorded sandbox mode; an unknown mode stays verbatim as protocol data. */
+function sandboxModeLabel(mode: string, t: TranslateNS<'conversation'>): string {
+  switch (mode) {
+    case 'read-only': return t('terminal.sandboxMode.readOnly')
+    case 'workspace-write': return t('terminal.sandboxMode.workspaceWrite')
+    case 'danger-full-access': return t('terminal.sandboxMode.fullAccess')
+    default: return mode
+  }
+}
+
+/** Build the row's execution tags from the facts the shell tool recorded. */
+function executionBadges(execution: RecordedExecution | undefined, t: TranslateNS<'conversation'>): readonly string[] {
+  if (execution === undefined) return []
+  const badges: string[] = []
+  if (execution.location === 'remote') badges.push(t('terminal.remote'))
+  if (execution.sandboxMode !== undefined) badges.push(sandboxModeLabel(execution.sandboxMode, t))
+  return badges
 }
 
 /**
@@ -64,16 +88,18 @@ interface LocalizedTerminalCardModel {
  * shell commands and descriptions verbatim.
  * @param model - locale-neutral terminal card data.
  * @param t - the render site's conversation locale seat.
- * @returns terminal props and description ready for rendering.
+ * @returns terminal props, description, and execution tags ready for rendering.
  */
 export function localizeTerminalCardModel(
   model: TerminalCardModel,
   t: TranslateNS<'conversation'>,
 ): LocalizedTerminalCardModel {
+  const badges = executionBadges(model.execution, t)
   if (model.copy.kind === 'shell') {
     return {
       card: { command: model.copy.command, ...model.card },
       description: model.copy.description,
+      badges,
     }
   }
   return {
@@ -82,6 +108,7 @@ export function localizeTerminalCardModel(
       ...model.card,
     },
     description: t('terminal.session', { sessionId: model.copy.sessionId }),
+    badges,
   }
 }
 
@@ -327,6 +354,7 @@ export function terminalCardModel(
     ? recordedAbsolutePath(block.meta, 'cwd') ?? (call.kind === 'shell' && block.parentCallId === undefined
       ? resolveTerminalCwd(workdir, sessionCwd) : absoluteRequestCwd)
     : absoluteRequestCwd
+  const execution = 'kind' in block ? recordedExecution(block.meta) : undefined
   if (!('kind' in block)) {
     return {
       copy,
@@ -342,7 +370,11 @@ export function terminalCardModel(
   }
   if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
   if (call.kind === 'shell' && call.background) {
-    return { copy, card: { cwd, running: false, background: call.background } }
+    return {
+      copy,
+      card: { cwd, running: false, background: call.background },
+      ...execution === undefined ? {} : { execution },
+    }
   }
   const output = singleResultText(block)
   if (output === undefined) return null
@@ -356,5 +388,6 @@ export function terminalCardModel(
       signal: status.signal,
       running: false,
     },
+    ...execution === undefined ? {} : { execution },
   }
 }

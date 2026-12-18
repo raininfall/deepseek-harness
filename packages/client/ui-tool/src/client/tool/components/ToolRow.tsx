@@ -27,6 +27,7 @@ import type { WebCardModelProps } from '../models/web-card-model.ts'
 import { AskQuestionCard } from './AskQuestionCard.tsx'
 import { ToolDetails, type ToolDetailsModel } from './ToolDetails.tsx'
 import { ExitCodeBadge } from './ExitCodeBadge.tsx'
+import { ExecutionTags } from './ExecutionTags.tsx'
 import css from './ToolRow.module.css'
 
 export interface ToolRowProps {
@@ -229,6 +230,7 @@ export const ToolRow = memo(function ToolRow({
   const running = state === 'running' || state === 'preparing'
   const normalSummary = terminalBody?.description ?? (open ? detailsBody?.expandedSummary ?? summary : summary)
   const exitLabel = terminalExitLabel(terminal, t)
+  const badges = terminalBody?.badges ?? []
   // Generic failures retain their first result line; command exits keep their description.
   const failureLine = state === 'error' && exitLabel === null ? errorSummary ?? normalSummary : null
   const summaryText = failureLine ?? normalSummary
@@ -322,6 +324,7 @@ export const ToolRow = memo(function ToolRow({
           <TextShimmer>{summaryText}</TextShimmer>
         </span>
       )}
+      <ExecutionTags labels={badges} />
       {exitLabel !== null && <ExitCodeBadge label={exitLabel} />}
       {suffix !== null && (
         <TextShimmer className={css.summarySuffix}>{suffix}</TextShimmer>
@@ -333,7 +336,7 @@ export const ToolRow = memo(function ToolRow({
       )}
     </>
   ), [summaryLinkKeyDown, fileContextMenuProps, urlContextMenuProps, linkHref, openFile, fileTargets, openTarget,
-    fileTargetContextMenuProps, state, suffix, totals, summaryText, exitLabel])
+    fileTargetContextMenuProps, state, suffix, totals, summaryText, exitLabel, badges])
   const expandedContent = useMemo(() => open ? (
     <div className={clsx(css.bodyWrap, detailsBody !== null && css.detailsBodyWrap)}>
       {askQuestionBody !== null

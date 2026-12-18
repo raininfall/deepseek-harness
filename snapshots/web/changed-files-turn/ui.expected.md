@@ -10,7 +10,7 @@
 - button "读取 intro.md":
   - text: 读取
   - button "intro.md"
-- button "运行命令 List files and show notes.txt"
+- button "运行命令 List files and show notes.txt 工作区内修改"
 - button "思考 Now do all four actions. Edit intro.md, write src/util.ts, write app.local, bash append."
 - button "编辑 intro.md 1KB +1 -1":
   - text: 编辑
@@ -24,7 +24,7 @@
   - text: 写入
   - button "app.local"
   - text: 1KB +1 -0
-- button "运行命令 Append done to notes.txt"
+- button "运行命令 Append done to notes.txt 工作区内修改"
 - 'button "思考 All four done. Present the files? The user asked to create files. I should call present for the deliverables. Files: intro.md, src/util.ts, app.local, notes.txt. All are outputs. Let me present them."'
 - button "交付文件 已交付 intro.md, src/util.ts, app.local, notes.txt"
 - paragraph: 四件事全部完成：

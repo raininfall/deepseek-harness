@@ -22,7 +22,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 `ctx.endpoint` 首次使用时打开通道，在 provider 之间共享一次进行中的尝试与已打开的通道，并为后续工作替换已结束的通道。通道结束时各 provider 自行结算自己的工作；它承载过的任何工作都不会重放。服务在销毁时关闭通道，远端的 kill-on-close Job 终止该通道承载过的每一棵进程树。
 
-`dsh-pwsh-endpoint` 以 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 提供 `ctx.shell`；`dsh-fs-endpoint` 在远端机器上运行本地 provider 的发布与守卫规则来提供 `ctx.fs`；`dsh-subprocess-endpoint` 为该机器上的批处理进程提供 `ctx.subprocess`。一个组合为每个 seam 挂载一个 provider，因此模型工具及其 schema 与本地运行没有差别。
+`dsh-pwsh-endpoint` 以 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 提供 `ctx.shell`；`dsh-fs-endpoint` 在远端机器上运行本地 provider 的发布与守卫规则来提供 `ctx.fs`；`dsh-subprocess-endpoint` 为该机器上的批处理进程提供 `ctx.subprocess`。一个组合为每个 seam 挂载一个 provider，因此模型工具及其 schema 与本地运行没有差别。端点执行器把其命令报告为 `location: 'remote'`，受限入口的前台结果还携带沙箱事实；Session UI 把位置与沙箱模式显示为已结束行上的标签。
 
 `glob` 与 `grep` 运行 helper 旁边安装的 ripgrep：helper 把该包的目录加到 spawn 进程继承的 `PATH` 上，因此远端组合在 `dsh-tool-fs-search` 的 `ripgrepPath` 里写 `rg` 即可，绝对路径仍可覆盖它。subprocess provider 拒绝 `'pipe'` 标准输入与独立的 control 通道，因此在端点获得运行时输入与终端原语之前，LSP server 与常驻 shell 仍留在宿主机。
 

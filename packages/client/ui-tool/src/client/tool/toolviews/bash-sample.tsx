@@ -19,6 +19,7 @@ import {
 import { formatToolBody, toolRowModel, type ToolRowState } from '../models/tool-call-model.ts'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 import { ExitCodeBadge } from '../components/ExitCodeBadge.tsx'
+import { ExecutionTags } from '../components/ExecutionTags.tsx'
 import css from './bash-sample.module.css'
 
 type BashRowProps = ToolCallViewProps & PropsLocale<'conversation'>
@@ -76,6 +77,7 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
     ? model.errorSummary ?? normalSummary
     : state === 'stopped' ? t('bash.stopped') : null
   const running = state === 'running' || state === 'preparing'
+  const badges = terminal?.badges ?? []
   const collapsedContent = useMemo(() => (
     <>
       <span className={css.sep} data-shimmer-decoration aria-hidden />
@@ -86,9 +88,10 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
       )}>
         <TextShimmer>{settlementLine ?? normalSummary}</TextShimmer>
       </span>
+      <ExecutionTags labels={badges} />
       {exitLabel !== null && <ExitCodeBadge label={exitLabel} />}
     </>
-  ), [exitLabel, normalSummary, settlementLine, state])
+  ), [exitLabel, normalSummary, settlementLine, state, badges])
   const expandedContent = useMemo(() => {
     if (!open) return undefined
     return (

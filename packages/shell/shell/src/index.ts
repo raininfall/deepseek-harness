@@ -7,7 +7,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution } from './types.ts'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutionLocation } from './types.ts'
 
 export { DSH_ENV_PREFIX } from './types.ts'
 export type {
@@ -20,6 +20,7 @@ export type {
   ShellProcessStatus,
   ShellRunResult,
   ShellSandboxInfo,
+  ShellExecutionLocation,
   CollectedOutput,
   DshEnvironment,
   DshEnvironmentKey,
@@ -73,6 +74,17 @@ export abstract class ShellExecutor extends Service {
    */
   get sandboxMode(): SandboxMode | undefined {
     return undefined
+  }
+
+  /**
+   * Where this executor runs commands. `host` runs them on the harness host;
+   * `remote` runs them on another machine through an execution endpoint. The
+   * shell tools publish this fact on their results so a caller and the Session
+   * UI can tell which machine ran a command.
+   * @returns the execution location this provider applies.
+   */
+  get executionLocation(): ShellExecutionLocation {
+    return 'host'
   }
 
   /**

@@ -427,6 +427,10 @@ export const zh = {
   'terminal.expandRest': '… 其余 {n} 行',
   'terminal.sendInput': '（发送输入）',
   'terminal.session': '终端 {sessionId}',
+  'terminal.remote': '远程',
+  'terminal.sandboxMode.readOnly': '仅可查看',
+  'terminal.sandboxMode.workspaceWrite': '工作区内修改',
+  'terminal.sandboxMode.fullAccess': '完全权限',
 } satisfies Record<string, string>
 
 /** The conversation namespace key union. */
@@ -854,6 +858,10 @@ export const en = {
   // aligned with these English values.
   'terminal.sendInput': '(send input)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.remote': 'Remote',
+  'terminal.sandboxMode.readOnly': 'Read only',
+  'terminal.sandboxMode.workspaceWrite': 'Workspace write',
+  'terminal.sandboxMode.fullAccess': 'Full access',
 } satisfies Record<ConversationKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -1276,6 +1284,10 @@ export const ja = {
   'terminal.expandRest': '… 残り{n}行',
   'terminal.sendInput': '(入力を送信)',
   'terminal.session': 'ターミナル {sessionId}',
+  'terminal.remote': 'リモート',
+  'terminal.sandboxMode.readOnly': '読み取り専用',
+  'terminal.sandboxMode.workspaceWrite': 'ワークスペース書き込み',
+  'terminal.sandboxMode.fullAccess': 'フルアクセス',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -1695,6 +1707,10 @@ export const es = {
   // aligned with these English values.
   'terminal.sendInput': '(enviar entrada)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.remote': 'Remoto',
+  'terminal.sandboxMode.readOnly': 'Solo lectura',
+  'terminal.sandboxMode.workspaceWrite': 'Escritura en el espacio de trabajo',
+  'terminal.sandboxMode.fullAccess': 'Acceso completo',
   'tool.title.viewSchedule': 'Ver tarea de automatización',
   'tool.title.editSchedule': 'Editar tarea de automatización',
   'detail.schedule.active': 'Habilitado',
@@ -2119,6 +2135,10 @@ export const fr = {
   // aligned with these English values.
   'terminal.sendInput': '(envoyer une entrée)',
   'terminal.session': 'Borne {sessionId}',
+  'terminal.remote': 'À distance',
+  'terminal.sandboxMode.readOnly': 'Lecture seule',
+  'terminal.sandboxMode.workspaceWrite': "Écriture dans l'espace de travail",
+  'terminal.sandboxMode.fullAccess': 'Accès complet',
   'tool.title.viewSchedule': 'Voir la tâche d\'automatisation',
   'tool.title.editSchedule': 'Modifier la tâche d\'automatisation',
   'detail.schedule.active': 'Activé',
@@ -2543,6 +2563,10 @@ export const de = {
   // aligned with these English values.
   'terminal.sendInput': '(Eingabe senden)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.remote': 'Remote',
+  'terminal.sandboxMode.readOnly': 'Nur lesen',
+  'terminal.sandboxMode.workspaceWrite': 'Arbeitsbereich schreiben',
+  'terminal.sandboxMode.fullAccess': 'Voller Zugriff',
   'tool.title.viewSchedule': 'Automatisierungsaufgabe anzeigen',
   'tool.title.editSchedule': 'Automatisierungsaufgabe bearbeiten',
   'detail.schedule.active': 'Aktiviert',
@@ -2967,6 +2991,10 @@ export const ru = {
   // aligned with these English values.
   'terminal.sendInput': '(отправить ввод)',
   'terminal.session': 'Терминал {sessionId}',
+  'terminal.remote': 'Удалённый',
+  'terminal.sandboxMode.readOnly': 'Только чтение',
+  'terminal.sandboxMode.workspaceWrite': 'Запись в рабочей области',
+  'terminal.sandboxMode.fullAccess': 'Полный доступ',
   'tool.title.viewSchedule': 'Посмотреть задачу автоматизации',
   'tool.title.editSchedule': 'Изменить задачу автоматизации',
   'detail.schedule.active': 'Включено',
@@ -3391,6 +3419,10 @@ export const pt = {
   // aligned with these English values.
   'terminal.sendInput': '(enviar entrada)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.remote': 'Remoto',
+  'terminal.sandboxMode.readOnly': 'Somente leitura',
+  'terminal.sandboxMode.workspaceWrite': 'Gravação no espaço de trabalho',
+  'terminal.sandboxMode.fullAccess': 'Acesso total',
   'tool.title.viewSchedule': 'Ver tarefa de automação',
   'tool.title.editSchedule': 'Editar tarefa de automação',
   'detail.schedule.active': 'Habilitado',

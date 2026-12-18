@@ -606,7 +606,7 @@ describe('background execution through the job runtime', () => {
     const started = await call(ctx, 'bash', { command: 'echo bg-ok', description: 'test command', run_in_background: true })
     expect(started.isError).toBe(false)
     if (started.isError) throw new Error('expected background bash success')
-    expect(started.value).toEqual({ kind: 'background', jobId: currentId(ctx), cwd: process.cwd() })
+    expect(started.value).toEqual({ kind: 'background', jobId: currentId(ctx), cwd: process.cwd(), location: 'host' })
     expect(text(started)).toBe(`started background job ${currentId(ctx)}`)
 
     const read = await callUntilText(ctx, 'job_output', { job_id: currentId(ctx) }, 'bg-ok')
@@ -968,6 +968,10 @@ describe('sandbox escalation through the generic task producer', () => {
     })
     expect((result.value as { sandbox: object }).sandbox).not.toHaveProperty('enforcement')
     expect((result.value as { sandbox: object }).sandbox).not.toHaveProperty('runnerFailed')
+    expect(result.meta).toMatchObject({
+      location: 'host',
+      sandbox: { mode: 'read-only', denied: false },
+    })
   })
 
   it('stamps the resolved sandbox mode on a preparation timeout of a confined foreground job', async () => {
@@ -1570,7 +1574,7 @@ describe('resolved launch directory metadata', () => {
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected shell success')
       expect(result.value).toMatchObject({ cwd: directory })
-      expect(result.meta).toEqual({ cwd: directory })
+      expect(result.meta).toEqual({ cwd: directory, location: 'host' })
       expect(resolving).toHaveBeenCalledOnce()
       expect(resolving).toHaveBeenCalledWith(expect.objectContaining({ workdir: workdir === undefined ? current : join(current, workdir) }))
       expect(launch).toHaveBeenCalledWith(expect.objectContaining({ workdir: directory }))

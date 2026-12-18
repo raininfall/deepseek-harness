@@ -1,0 +1,18 @@
+/* Trailing execution tags on a settled shell row: kept out of the summary's
+   ellipsis so the machine and sandbox mode stay readable in a narrow row.
+   A row narrower than its fixed tags ellipsizes the label instead of
+   overflowing; the wrapper's title carries the full label on hover. */
+.item {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 6px;
+}
+
+.item .tag {
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
