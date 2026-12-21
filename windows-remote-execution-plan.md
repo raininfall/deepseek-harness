@@ -313,12 +313,14 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
 `appcontainer-runner`, `appcontainer-profile`, `appcontainer-sandbox`, `appcontainer-process`, and
 `endpoint-sandbox`.
 
-1. **The deployment does not use confinement yet.** The user's live `windows` preset mounts the plain
-   `@deepseek-ai/dsh-pwsh-endpoint` row, not `@deepseek-ai/dsh-pwsh-endpoint/sandbox`, so every remote command from
-   that preset runs with the connecting account's full file authority. Switching it needs the two extra services the
-   confining entry injects (`sandbox`, `sandboxPolicy`) plus `runnerCommand` and `scratchRoot`
-   (`packages/experimental/pwsh-endpoint/README.md#confining-remote-commands`). This is a configuration change, and it
-   is the whole point of items 1-9.
+1. **The live deployment now uses confinement (done 2026-12-21).** The user's live `windows` preset mounts
+   `@deepseek-ai/dsh-windows-endpoint/sandbox` in its remote-world group (isolating `sandbox`) and
+   `@deepseek-ai/dsh-pwsh-endpoint/sandbox` as its shell executor, with `runnerCommand`
+   `['C:\Program Files\nodejs\node.exe', 'C:\dsh-endpoint\lib\bin.js']` and `scratchRoot` `C:\dsh-scratch`.
+   The preset's endpoint and the host-level endpoint for the directory picker now point at the deployed helper's
+   `127.0.0.1:3082` with its secret instead of the stale `3083` entry. The host restarted through `dsh_reload` and
+   the composed config carries the new rows; a live endpoint probe ensured and released a profile with the configured
+   secret. Evidence: `build/live-evidence/windows-endpoint-helper/20261221-123007-live-preset-confinement-result.txt`.
 2. **The 18/18 live acceptance re-runs.** Done 2026-12-21 — `C:\dsh-endpoint` now holds `package.json`,
    `lib\bin.js` (byte-identical to the repo artifact
    `packages/experimental/endpoint-helper/lib/bin.js`, sha256 `e9c9c9e5623b41af`, built 2026-12-17 16:27; the newest
@@ -341,9 +343,9 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
      `node_modules\@vscode\ripgrep-win32-x64\bin\rg.exe`, which the helper then reports on its `ripgrep:` line.
    The deployed helper survives its launching SSH session because `Start-Process` detaches it, and profile teardown
    holds: after the run the HKCU AppContainer Mappings key had 157 entries and no `dsh-ac-*` name.
-   What remains here is persistence and address parity: `--install-service` supervises the helper across logoff
-   instead of a manual `Start-Process`, and the user's preset points at `3083` where this deployment listens on
-   `3082`. Item 1 is now a configuration change against a live endpoint.
+   What remains here is persistence: `--install-service` supervises the helper across logoff instead of a manual
+   `Start-Process`. Address parity is fixed: the preset and the directory-picker endpoint now name `127.0.0.1:3082`
+   with the deployed helper's secret. Item 1 is done as a live configuration change.
 3. **Confined relative paths, `cmd /c`, and `PATH` lookup.** Shipped as a deployment-time ancestor grant that this
    account cannot apply at the drive root. Options if it becomes required: a per-deployment elevated grant, or the
    low-privilege-account fallback recorded in the note.
