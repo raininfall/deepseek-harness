@@ -319,11 +319,31 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
    confining entry injects (`sandbox`, `sandboxPolicy`) plus `runnerCommand` and `scratchRoot`
    (`packages/experimental/pwsh-endpoint/README.md#confining-remote-commands`). This is a configuration change, and it
    is the whole point of items 1-9.
-2. **The 18/18 live acceptance cannot be re-run today.** No helper is deployed on the Windows box — `C:\dsh-endpoint`
-   does not exist, no `node.exe` serves the endpoint, and both `127.0.0.1:3082` and the preset's `3083` are closed.
-   The live evidence behind items 5 and 7 is dated 2026-12-17 and 2026-12-18, and `~/win` is the Mac's mount of
-   `C:\projects`, not the endpoint. Re-deploying per `docs/subsystems/windows-endpoint.md#deployment` and re-running
-   `pnpm run verify:windows-endpoint --runner-command '<node>;<bin.js>'` is the next real step.
+2. **The 18/18 live acceptance re-runs.** Done 2026-12-21 — `C:\dsh-endpoint` now holds `package.json`,
+   `lib\bin.js` (byte-identical to the repo artifact
+   `packages/experimental/endpoint-helper/lib/bin.js`, sha256 `e9c9c9e5623b41af`, built 2026-12-17 16:27; the newest
+   change to any source the bundle includes is 2026-12-16, so it is current for the helper's own code), the
+   helper-created secret, and npm-installed `koffi` 3.1.1 and `@vscode/ripgrep` 1.18.0. `node lib\bin.js --port 3082`
+   listens on the host's loopback, the Mac reaches it at
+   `127.0.0.1:3082`, and the driver finished 18/18 with exit code 0.
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt`. Two parts of the
+   deployment section need the precision learned here:
+   - The forward cannot be an `ssh -L` over the port-2225 simple-ssh server: that server rejects `direct-tcpip` with
+     `unknown channel type`, and the TLS handshake resets. A second `tunnelx-client.exe -conf` config
+     (`C:\dsh-endpoint\client-accept-3082.yml`, tunnel `endpoint-accept` remote 3082 to `127.0.0.1:3082`) leaves
+     `C:\projects\client.yml` and its live ssh/NFS tunnels untouched. The Mac's tunnelx-server owns the `:3082`
+     listener, so the port reads closed until that client registers.
+   - npm 12 blocks koffi's `install` script (`npm warn install-scripts ... koffi@3.1.1`), and the manifest
+     `allowScripts` field, `.npmrc allow-scripts`, `npm install-scripts approve`, and
+     `--dangerously-allow-all-scripts` each failed to clear it. The warning is harmless: as the deployment section
+     says, the native binary comes from the platform-specific optional package, and
+     `node_modules\@koromix\koffi-win32-x64\win32_x64\koffi.node` loads on the host. Same for
+     `node_modules\@vscode\ripgrep-win32-x64\bin\rg.exe`, which the helper then reports on its `ripgrep:` line.
+   The deployed helper survives its launching SSH session because `Start-Process` detaches it, and profile teardown
+   holds: after the run the HKCU AppContainer Mappings key had 157 entries and no `dsh-ac-*` name.
+   What remains here is persistence and address parity: `--install-service` supervises the helper across logoff
+   instead of a manual `Start-Process`, and the user's preset points at `3083` where this deployment listens on
+   `3082`. Item 1 is now a configuration change against a live endpoint.
 3. **Confined relative paths, `cmd /c`, and `PATH` lookup.** Shipped as a deployment-time ancestor grant that this
    account cannot apply at the drive root. Options if it becomes required: a per-deployment elevated grant, or the
    low-privilege-account fallback recorded in the note.
