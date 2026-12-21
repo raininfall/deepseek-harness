@@ -115,7 +115,7 @@ handle 由 helper 分配，只在其产生的连接上有意义。结算后的 h
 - **命令行被切分而非原样透传**——helper 应用 `CommandLineToArgvW` 规则，并让 Node 重新给每个参数加引号，因为 Node 的 Windows spawn 无法重现可执行路径含空格的原样命令行。引号仍归 host：同一个参数表到达子进程。会检查原始 `GetCommandLineW` 文本的程序看到的是规范化形式。
 - **单 host、静态对称密钥**——一个对称密钥双向认证双方，没有前向保密，轮换靠修改 helper 文件与 host 配置。第二个 host、按 host 审计或轮换需求会把端点升级为 mTLS。
 - **需要显式挂载带约束的 executor 入口**——[`dsh-pwsh-endpoint/sandbox`](../pwsh-endpoint/README.zh.md#confining-remote-commands) 会挂载本 provider 并包装每条命令的参数表；不带的 `dsh-pwsh-endpoint` 入口仍以连接用户身份启动命令。`pnpm run verify:windows-endpoint --runner-command <argv>` 会针对在线 helper 运行带约束的路径。
-- **AppContainer 文件约束的边界**——只应用 workspace、每 profile scratch 目录与 hosts 文件读取授权。网络出口与注册表写入不受约束；shell 在命令运行前需要的读取若没有 ACE 覆盖，会表现为不透明的启动失败；helper 删除 profile 时不会撤销 profile SID 的目录授权。
+- **AppContainer 文件约束的边界**——只应用 workspace、每 profile scratch 目录与 hosts 文件读取授权。网络出口与注册表写入不受约束；shell 在命令运行前需要的读取若没有 ACE 覆盖，会表现为不透明的启动失败；helper 删除 profile 时不会撤销 profile SID 的目录授权。当 workspace 的祖先目录没有容器授权时，受约束的 PowerShell 会把 `InitializeDefaultDrives` 启动诊断写到标准错误；executor 原样转发这一行。
 - **相对路径需要部署期祖先目录授权**——容器没有缺省遍历权，除非 workspace 的每一级祖先目录都带有 profile SID 的读取与遍历 ACE，否则带约束的进程会把相对路径解析到 `C:\` 并失败，`cmd /c` 的驱动器提供方初始化失败，PATH 查找也找不到命令；workspace 内的绝对路径仍然可用。祖先授权应放在部署期而非每会话：在验收机上实测，一次 `icacls` 授权在部分目录约 0.5 秒，在另一些目录要几分钟；根目录的授权需要提权，端点账户不具备。
 - **不重连、不重放**——连接丢失会结算它承载的每个进程。恢复是 provider 的职责，因为重放一次 `spawn` 会再启动一个进程。
 - **Job ABI 面向 64 位 Windows**——扩展限制记录与 handle 宽度覆盖仓库当前的 Windows 目标；另一种指针宽度需要重新评审绑定表。

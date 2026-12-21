@@ -211,13 +211,13 @@ configures it, so this document makes no claim about its scripts.
   with disposition `CREATE_ALWAYS` fails in the child, which cannot delete the parent's file. The shipped runner uses
   the icacls spelling `(OI)(CI)(M)` for `workspace-write` and `(OI)(CI)(RX)` for `read-only`, then reads the DACL back
   to confirm the SID landed (`packages/experimental/windows-endpoint/src/appcontainer-runner.ts:181,220-243`).
-- **Confined PowerShell's startup line is not stripped.** The probe saw `Attempting to perform the InitializeDefaultDrives
-  operation on the 'FileSystem' provider failed.`, and this document's plan said to strip or annotate it. That was not
-  implemented: the string appears nowhere in `packages/` or `scripts/`, so the executor forwards it with the command's
-  other output. The design note records it as stderr (the probe record said stdout, and the probe directory keeps no
-  re-runnable artifact for that row, so the stream is unresolved); the driver's confined scenarios assert on substrings,
-  so the line passes through into a model-visible report. It is cosmetic, not a failure signal — the open item is
-  whether to annotate it, not whether confinement works.
+- **Confined PowerShell's startup line is forwarded unchanged.** The probe saw `Attempting to perform the
+  InitializeDefaultDrives operation on the 'FileSystem' provider failed.`. A live re-probe through the deployed
+  endpoint runner on 2026-12-21 put it on stderr only, with stdout carrying only the command's output
+  (`build/live-evidence/windows-endpoint-helper/20261221-125602-pwsh-startup-line-stream-result.txt`). The decision
+  is to leave it unannotated and unfiltered: it reports the missing ancestor grant, and removing it would hide a real
+  PowerShell diagnostic; the driver's confined scenarios assert on substrings, so it passes through into a
+  model-visible report on stderr.
 
 ### Confined environment block and staged tools (measured 2026-12-15, probes p70-p79)
 
@@ -352,10 +352,11 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
 3. **Confined relative paths, `cmd /c`, and `PATH` lookup.** Shipped as a deployment-time ancestor grant that this
    account cannot apply at the drive root. Options if it becomes required: a per-deployment elevated grant, or the
    low-privilege-account fallback recorded in the note.
-4. **The confined PowerShell startup line reaches the model.** No code strips or annotates
-   `Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.`; the driver
-   tolerates it because it asserts on substrings. Decide whether to annotate it, and pin which stream carries it —
-   this document said stdout and the note says stderr, and the probe leaves no re-runnable artifact for that row.
+4. **The confined PowerShell startup line reaches the model (done 2026-12-21).** The line
+   `Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.` is on stderr
+   only, measured through the deployed endpoint runner with stdout and stderr captured separately; the executor
+   forwards it unchanged by decision, and the design note and both README languages say so.
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-125602-pwsh-startup-line-stream-result.txt`.
 5. **Deferred, unchanged:** `cmd` as an executor, multi-host mTLS, reconnect and replay, a runtime stdin and terminal
    primitive, boot-time or multi-account supervision, Host user-global instruction and skill roots for a remote
    Session, and remote worktree creation. `packages/sandbox/sandbox-windows-acl/` remains the shipped write-restricted
