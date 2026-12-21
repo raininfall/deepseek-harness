@@ -9,6 +9,9 @@
  * machine: the peer address and pre-shared key select the machine, and the writable root selects
  * the workspace there.
  *
+ * The base run includes `shell-path-ripgrep`: the helper's packaged ripgrep directory must sit on the `PATH` a
+ * remote shell resolves through, not only in the subprocess extension's resolve answer.
+ *
  * With `--runner-command`, a second composition replaces the plain executor with the confining one
  * (`dsh-pwsh-endpoint/sandbox` over `dsh-windows-endpoint/sandbox` and `dsh-sandbox-policy`) and the
  * AppContainer scenarios run against it: a confined write inside the workspace succeeds with full
@@ -16,8 +19,11 @@
  * confined command whose spawned child writes outside is denied through the inherited token, the
  * absolute-path workflow of a `write` tool, a confined script run, and a `read` tool closes without
  * a denial, and the `appcontainer-profile` wire operations create, release, and adopt profiles,
- * with the profile's registry mapping appearing while live and disappearing after release. Without
- * the flag those scenarios report SKIP.
+ * with the profile's registry mapping appearing while live and disappearing after release, and a confined shell
+ * resolves `rg` through `PATH` and starts it, which needs the container read-and-execute grant on the packaged
+ * ripgrep directory rather than a folder-only grant. That last scenario reports SKIP, naming the ancestor grant,
+ * when the workspace sits below an ungranted intermediate ancestor. Without the flag every confined scenario
+ * reports SKIP.
  *
  * The two comparison compositions used by the schema-invariance scenarios mount the local
  * providers (`dsh-pwsh-local`, `dsh-fs-local`) with registration only; no local command runs and no
@@ -115,6 +121,7 @@ const SCENARIO_NAMES = [
   'fs-sandbox-denied',
   'subprocess-spawn',
   'subprocess-resolve',
+  'shell-path-ripgrep',
   'wrong-secret-handshake',
   'schema-invariance-pwsh',
   'schema-invariance-fs',
@@ -138,6 +145,7 @@ const CONFINED_SCENARIO_NAMES = [
   'confine-denied',
   'confine-child',
   'confine-workflow',
+  'confine-path-rg',
   'profile-sweep',
 ] as const
 
@@ -878,6 +886,66 @@ function confinedChildCommand(inside: string, outside: string): string {
 }
 
 /**
+ * Run the confined PATH-executable scenario, skipping it when the run's workspace is nested under
+ * an ancestor the deployment granted the container nothing on.
+ *
+ * A confined shell resolves and starts a bare `rg` through `PATH` when the helper's spawned
+ * environment carries its packaged ripgrep directory and the deployment granted the container
+ * read-and-execute on that directory: a folder-only ACE lets `PATH` lookup find the file but not
+ * start it. A workspace below an ungranted intermediate ancestor cannot host the check at all —
+ * PowerShell resolves its location away from the workspace before any command runs — so that state
+ * reports SKIP with the deployment step that clears it instead of failing the mechanism.
+ * @param callTool - confined composition's model-facing tool caller.
+ * @param root - configured Windows workspace, a drive-child when ancestors carry their grants.
+ * @param redact - removes secret values from reports.
+ * @returns the scenario's result.
+ */
+async function runConfinePathRg(
+  callTool: (name: string, args: Readonly<Record<string, string>>) => Promise<ToolExecutionResult>,
+  root: string,
+  redact: (text: string) => string,
+): Promise<ScenarioResult> {
+  const skip = (detail: string): ScenarioResult => ({ name: 'confine-path-rg', status: 'SKIP', detail: redact(detail) })
+  let locationText: string
+  try {
+    // The model-visible text merges the confined shell's stderr startup line after stdout, so the
+    // reported location is the first line.
+    locationText = successfulText(
+      await callTool('pwsh', { description: 'Read the confined shell start location', command: '(Get-Location).Path' }),
+      'confined start-location probe',
+    ).split('\n')[0]?.trim() ?? ''
+  } catch (error) {
+    return { name: 'confine-path-rg', status: 'FAIL', detail: truncateDetail(redact(describeError(error))) }
+  }
+  if (locationText.toLowerCase() !== root.toLowerCase()) {
+    return skip(
+      `not run: the confined shell resolved its location to ${JSON.stringify(locationText)} instead of ${JSON.stringify(root)}, `
+      + 'so an intermediate ancestor of the workspace carries no container read-and-traverse grant; the deployment section of docs/subsystems/windows-endpoint.md names the icacls step',
+    )
+  }
+  return executeScenario('confine-path-rg', redact, async () => {
+    const result = await callTool('pwsh', {
+      description: 'Resolve and run rg from PATH inside the container',
+      command: '$rg = Get-Command rg -ErrorAction Stop\nWrite-Output ("rgpath=" + $rg.Source)\nWrite-Output ("rgver=" + ((& $rg.Source --version | Select-Object -First 1)))\n',
+    })
+    const text = successfulText(result, 'confined rg PATH lookup')
+    const facts = readSandboxFacts(result)
+    expect(facts !== undefined, `the confined rg call published no sandbox facts: ${JSON.stringify(result.value)}`)
+    expect(!facts.denied, `the confined rg run reported a denial: ${JSON.stringify(text)}`)
+    const source = /rgpath=(.*)/.exec(text)?.[1]?.trim()
+    expect(
+      source !== undefined && source.toLowerCase().endsWith('rg.exe'),
+      `PATH lookup did not resolve rg.exe inside the container: ${JSON.stringify(text)}`,
+    )
+    expect(
+      /rgver=ripgrep [0-9]/.test(text),
+      `the container resolved rg.exe but could not start it: the executable's directory needs read-and-execute with the file-inheritable clause, not a folder-only grant: ${JSON.stringify(text)}`,
+    )
+    return `a confined shell resolved rg.exe to ${source} through PATH and started it (${text.match(/rgver=(.*)/)?.[1]?.trim() ?? ''})`
+  })
+}
+
+/**
  * Run the confinement scenarios against a composition whose executor wraps endpoint argv in an
  * AppContainer profile, then drive the profile wire operations over one direct channel.
  * @param mainCtx - unconfined composition used for host-side registry observations.
@@ -993,6 +1061,8 @@ async function runConfinedScenarios(
       expect(readback.includes('workflow-step-ok'), `the script's output file is missing its content: ${JSON.stringify(readback)}`)
       return 'write tool, confined absolute-path script execution, and read tool complete as one workflow with denied:false and no denial marker'
     }))
+
+    results.push(await runConfinePathRg(callTool, options.root, redact))
 
     results.push(await executeScenario('profile-sweep', redact, async () => {
       // One direct channel drives the profile wire operations without the provider, so its close
@@ -1295,6 +1365,26 @@ async function runScenarios(
       `resolveExecutable returned ${JSON.stringify(resolved)}, expected a where.exe path`,
     )
     return `ctx.subprocess resolved where.exe to ${resolved} on the endpoint machine`
+  }))
+
+  results.push(await executeScenario('shell-path-ripgrep', redact, async () => {
+    // The subprocess extension answers from the helper's patched environment; a shell child must
+    // inherit the same PATH, or a bare `rg` resolves only for the extension, not for commands.
+    const packaged = await ctx.subprocess.resolveExecutable('rg')
+    expect(
+      /ripgrep/i.test(packaged),
+      `resolveExecutable returned ${JSON.stringify(packaged)}, expected the packaged ripgrep`,
+    )
+    const text = await shellText(
+      ctx,
+      '(Get-Command rg.exe -ErrorAction Stop).Source',
+      'the shell PATH lookup for rg.exe',
+    )
+    expect(
+      text.toLowerCase() === packaged.toLowerCase(),
+      `the shell resolved rg.exe to ${JSON.stringify(text)} but the subprocess seam resolved ${JSON.stringify(packaged)}`,
+    )
+    return `a bare rg in a remote shell resolves to the helper's packaged ripgrep ${packaged}`
   }))
 
   results.push(await executeScenario('wrong-secret-handshake', redact, async () => {
