@@ -74,6 +74,12 @@ export interface EndpointHelperOptions {
    * process primitives. A request the extension owns is answered with the JSON body it returns.
    */
   readonly extensions?: readonly EndpointPrimitiveExtension[]
+  /**
+   * Base environment every spawned child inherits, scrubbed and overlaid with each request's
+   * entries; defaults to the helper's own. The packaged helper passes the environment whose `PATH`
+   * holds the installed ripgrep directory so a bare `rg` resolves in every shell it starts.
+   */
+  readonly env?: Readonly<NodeJS.ProcessEnv>
 }
 
 /**
@@ -147,6 +153,7 @@ export class EndpointHelper {
   private readonly channel: EndpointHelperChannel
   private readonly internals: EndpointHelperInternals
   private readonly extensions: readonly EndpointPrimitiveExtension[]
+  private readonly env: Readonly<NodeJS.ProcessEnv>
   private readonly handles = new Map<number, HelperHandle>()
   private readonly unsubscribe: () => void
   private readonly lifetime = new AbortController()
@@ -155,13 +162,14 @@ export class EndpointHelper {
   private disposed = false
 
   /**
-   * @param options - the channel this helper serves.
+   * @param options - the channel this helper serves, its extensions, and the spawn environment base.
    * @param internals - test seams; production receives the Node spawner and kernel32 Job host.
    */
   constructor(options: EndpointHelperOptions, internals: EndpointHelperInternals = {}) {
     this.channel = options.channel
     this.internals = internals
     this.extensions = options.extensions ?? []
+    this.env = options.env ?? process.env
     this.nextHandle = internals.startHandle ?? 1
     this.unsubscribe = this.channel.onFrame((frame) => { this.receive(frame) })
     void this.channel.closed.then(() => { this.dispose() })
@@ -268,7 +276,7 @@ export class EndpointHelper {
     try {
       child = (this.internals.spawn ?? spawnChild)(program, args, {
         ...request.cwd === undefined ? {} : { cwd: request.cwd },
-        env: endpointChildEnvironment(process.env, request.env),
+        env: endpointChildEnvironment(this.env, request.env),
         windowsHide: true,
         stdio: [carriesStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       })

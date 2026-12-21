@@ -179,13 +179,14 @@ interface Harness {
 
 /**
  * Build one helper harness.
- * @param options - child factory, Job host, start handle, and child overrides.
+ * @param options - child factory, Job host, start handle, environment base, and child overrides.
  * @returns the helper and everything the test observes.
  */
 function harness(options: {
   readonly child?: FakeChild
   readonly spawn?: SpawnChild
   readonly startHandle?: number
+  readonly env?: Readonly<NodeJS.ProcessEnv>
   readonly jobs?: RecordingJobs
 } = {}): Harness {
   const channel = new RecordingChannel()
@@ -197,7 +198,10 @@ function harness(options: {
     setImmediate(() => { child.child.emit('spawn') })
     return child.child
   })
-  const helper = attachEndpointHelper({ channel }, {
+  const helper = attachEndpointHelper({
+    channel,
+    ...options.env === undefined ? {} : { env: options.env },
+  }, {
     spawn,
     loadJobHost: () => jobs,
     ...options.startHandle === undefined ? {} : { startHandle: options.startHandle },
@@ -327,6 +331,27 @@ describe('endpoint helper spawn', () => {
       && !key.toUpperCase().startsWith(DSH_ENV_PREFIX))
     expect(inherited).toBeDefined()
     expect(env[inherited?.[0] ?? '']).toBe(inherited?.[1])
+  })
+
+  it('spawns from the configured environment base with request entries overlaid', async () => {
+    // The packaged helper hands the ripgrep-patched PATH here, so a bare `rg` resolves in every
+    // shell child, not only in the subprocess extension's resolve answer.
+    const h = harness({ child: fakeChild(), env: { PATH: 'C:\\rg\\bin;C:\\Windows', FIXTURE_TEXT: 'hello' } })
+    h.channel.request(spawnRequest(1, 'pwsh -Command x', { env: { DSH_REQUEST_ONLY: 'yes' } }))
+    expect(responseOf(await h.channel.take()).ok).toBe(true)
+    const env = h.spawns[0]?.options.env as Record<string, string>
+    expect(env.PATH).toBe('C:\\rg\\bin;C:\\Windows')
+    expect(env.FIXTURE_TEXT).toBe('hello')
+    expect(env.DSH_REQUEST_ONLY).toBe('yes')
+    expect(Object.keys(env)).toEqual(['PATH', 'FIXTURE_TEXT', 'DSH_REQUEST_ONLY'])
+  })
+
+  it('scrubs credential-shaped and DSH_* names from the configured environment base', async () => {
+    const h = harness({ child: fakeChild(), env: { DEEPSEEK_API_KEY: 'secret', DSH_INTERNAL: 'x', KEEP: '1' } })
+    h.channel.request(spawnRequest(1, 'node demo.mjs'))
+    expect(responseOf(await h.channel.take()).ok).toBe(true)
+    const env = h.spawns[0]?.options.env as Record<string, string>
+    expect(env).toEqual({ KEEP: '1' })
   })
 
   it('writes standard input once and closes it', async () => {

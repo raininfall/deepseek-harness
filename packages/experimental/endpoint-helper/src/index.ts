@@ -116,6 +116,9 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
     channels.add(channel)
     const helper = attachEndpointHelper({
       channel,
+      // The same patched PATH the subprocess extension consults is the base every spawn inherits,
+      // so a bare `rg` resolves in a remote shell and not only in a resolve-executable answer.
+      ...(subprocessEnv === undefined ? {} : { env: subprocessEnv }),
       extensions: [
         createFileSystemExtension(options.cwd === undefined ? {} : { cwd: options.cwd }),
         createSubprocessExtension(subprocessEnv === undefined ? {} : { env: subprocessEnv }),

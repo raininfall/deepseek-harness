@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   connectEndpointChannel,
@@ -5,6 +8,7 @@ import {
   type EndpointFrame,
   type EndpointHelperInternals,
   type EndpointJobHost,
+  type JobHandle,
 } from '@deepseek-ai/dsh-windows-endpoint'
 import { startEndpointHelper, type RunningEndpointHelper } from '../src/index.ts'
 
@@ -108,6 +112,45 @@ describe('deployable endpoint helper', () => {
     const logs = recorder()
     await connectHelper(logs)
     expect(logs.lines[0]).toBe('ripgrep: /opt/rg/bin')
+  })
+
+  it('spawns channel processes with the packaged ripgrep directory on PATH', async () => {
+    // The same patched environment the subprocess extension consults is the base every spawn
+    // inherits, so a bare `rg` resolves in a remote shell without naming ripgrepPath.
+    packagedRipgrep.directory = '/opt/rg/bin'
+    const spawnedEnvironments: Array<NodeJS.ProcessEnv | undefined> = []
+    const jobs: EndpointJobHost = {
+      create: () => BigInt(1) as JobHandle,
+      assign: () => {},
+      terminate: () => {},
+      close: () => {},
+    }
+    const spawn = (_program: string, _args: readonly string[], options: SpawnOptions): ChildProcess => {
+      spawnedEnvironments.push(options.env)
+      const child = Object.assign(new EventEmitter(), {
+        pid: 4242 as number | undefined,
+        stdout: new PassThrough() as PassThrough | null,
+        stderr: new PassThrough() as PassThrough | null,
+        stdin: new PassThrough() as PassThrough | null,
+        kill: (): boolean => true,
+      }) as ChildProcess
+      setImmediate(() => { child.emit('spawn') })
+      return child
+    }
+    const helper = await startEndpointHelper({
+      secret: SECRET,
+      port: 0,
+      log: () => {},
+      internals: { spawn, loadJobHost: () => jobs },
+    })
+    openHelpers.push(helper)
+    const channel = await connectEndpointChannel({ host: LOCAL_HOST, port: helper.port, secret: SECRET, timeoutMs: 2000 })
+    openChannels.push(channel)
+    const answer = nextFrame(channel)
+    await channel.send({ type: 'request', payload: { id: 1, op: 'spawn', commandLine: 'pwsh -Command "rg --version"' } })
+    expect((await answer).type).toBe('response')
+    expect(spawnedEnvironments).toEqual([expect.objectContaining({ PATH: expect.stringContaining('/opt/rg/bin') })])
+    expect(spawnedEnvironments[0]?.PATH?.startsWith('/opt/rg/bin')).toBe(true)
   })
 
   it('accepts a channel presenting the configured secret and reports its peer', async () => {
