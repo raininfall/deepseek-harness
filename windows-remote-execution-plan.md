@@ -324,12 +324,13 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
    secret. Evidence: `build/live-evidence/windows-endpoint-helper/20261221-123007-live-preset-confinement-result.txt`.
 2. **The 18/18 live acceptance re-runs.** Done 2026-12-21 — `C:\dsh-endpoint` now holds `package.json`,
    `lib\bin.js` (byte-identical to the repo artifact
-   `packages/experimental/endpoint-helper/lib/bin.js`, sha256 `e9c9c9e5623b41af`, built 2026-12-17 16:27; the newest
-   change to any source the bundle includes is 2026-12-16, so it is current for the helper's own code), the
-   helper-created secret, and npm-installed `koffi` 3.1.1 and `@vscode/ripgrep` 1.18.0. `node lib\bin.js --port 3082`
-   listens on the host's loopback, the Mac reaches it at
-   `127.0.0.1:3082`, and the driver finished 18/18 with exit code 0.
-   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt`. The deployment
+   `packages/experimental/endpoint-helper/lib/bin.js`, sha256 `e204ea5f3a84f182`, 659,388 bytes, rebuilt 2026-12-21
+   with the workspace-grant cache and redeployed after the 10:56 acceptance run), the helper-created secret, and
+   npm-installed `koffi` 3.1.1 and `@vscode/ripgrep` 1.18.0. The helper is supervised by the scheduled task, `node
+   lib\bin.js --port 3082` listens on the host's loopback, the Mac reaches it at `127.0.0.1:3082`, and the driver
+   finished 18/18 with exit code 0 both before and after the cache rebuild.
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt` and
+   `build/live-evidence/windows-endpoint-helper/20261221-134015-cache-rebuild-acceptance-result.txt`. The deployment
    section records the two precisions learned here:
    - The forward cannot be an `ssh -L` over the port-2225 simple-ssh server: that server rejects `direct-tcpip` with
      `unknown channel type`, and the TLS handshake resets. A second `tunnelx-client.exe -conf` config
