@@ -188,6 +188,20 @@ Put the printed secret into the `@deepseek-ai/dsh-endpoint` configuration and mo
 
 The providers declare `inject = ['endpoint']`, so the one authenticated channel serves the filesystem, subprocess, and PowerShell providers. A deployment that mounts `tool-fs-search` names `rg` with `ripgrepPath`, which the helper's installed `@vscode/ripgrep` supplies; an absolute path still works when the deployment installs ripgrep elsewhere.
 
+A deployment that confines commands mounts `@deepseek-ai/dsh-windows-endpoint/sandbox` and `@deepseek-ai/dsh-pwsh-endpoint/sandbox` with `runnerCommand: 'C:\Program Files\nodejs\node.exe;C:\dsh-endpoint\lib\bin.js'`, so the runner launches inside the same container as the command. The runner grants the profile SID on the workspace itself and remembers a verified grant in the profile's scratch directory; two other grant families belong to the deployment, because neither can be repeated per session on a large tree. Grant every intermediate ancestor of the workspace read-and-traverse for all application packages, once, folder-only:
+
+```text
+icacls C:\projects /grant "*S-1-15-2-1:(RX)"
+```
+
+The rule applies to each intermediate ancestor: a workspace of `C:\projects\repo\app` needs the grant on `C:\projects` and on `C:\projects\repo`, and a workspace that is itself a direct child of the drive root, such as `C:\projects`, needs none. A workspace nested below an ungranted ancestor resolves PowerShell's location to `C:\` and relative paths fail there. Measured on the acceptance host, that one folder-only rule on `C:\projects` took about 200 seconds, the same as a propagating grant, so the step is deployment work. Grant the helper's installed ripgrep directory read-and-execute with the file-inheritable clause, which is what lets a confined shell start `rg.exe` instead of only finding it:
+
+```text
+icacls C:\dsh-endpoint\node_modules\@vscode\ripgrep-win32-x64\bin /grant "*S-1-15-2-1:(OI)(RX)"
+```
+
+The helper already puts that directory on the `PATH` of every shell it starts, including a confined one, so this grant is what makes a bare `rg` work under confinement; a folder-only grant there resolves `Get-Command rg` and fails the launch with `Access is denied`.
+
 ### Network exposure
 
 `--bind` defaults to `127.0.0.1`. Reach the helper from the harness host through an SSH tunnel or port forward and keep the host configuration on the forwarded address; the pre-shared key is the only authentication, has no forward secrecy, and should not be published by binding a network interface.
@@ -196,7 +210,7 @@ A forward that uses `ssh -L` needs a server that carries `direct-tcpip`; the acc
 
 ### Acceptance
 
-`scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver: it boots a real composition on the harness host, connects to the started helper through the forwarded address, drives the model-facing `pwsh` and filesystem tools against the remote files and processes, creates a directory through the directory-picker browse backend, starts and resolves a built-in Windows executable through `ctx.subprocess`, and covers the PSK mismatch and provider-swap schema checks. Pass `--runner-command '<node>;<bin.js>'` to boot a second composition with the confining executor and run the AppContainer scenarios: a confined write inside the root succeeds under full enforcement, a confined write outside it reports the denial marker, a spawned child inherits the confined token, a `write`-tool, confined absolute-path script run, and `read`-tool workflow completes without a denial, and the `appcontainer-profile` wire operations create, release, and adopt profiles on the live helper. Run `pnpm run verify:windows-endpoint --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`; it prints one `PASS`, `FAIL`, or `SKIP` line per scenario and ends with the `SUMMARY <passed>/<total> scenarios passed (<skipped> skipped)` line.
+`scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver: it boots a real composition on the harness host, connects to the started helper through the forwarded address, drives the model-facing `pwsh` and filesystem tools against the remote files and processes, creates a directory through the directory-picker browse backend, starts and resolves a built-in Windows executable through `ctx.subprocess`, and covers the PSK mismatch and provider-swap schema checks. Its `shell-path-ripgrep` scenario requires that a remote shell's `Get-Command rg.exe` answer the same file `ctx.subprocess.resolveExecutable('rg')` returns, so the packaged ripgrep must reach the `PATH` a shell inherits, not only the resolve lookup. Pass `--runner-command '<node>;<bin.js>'` to boot a second composition with the confining executor and run the AppContainer scenarios: a confined write inside the root succeeds under full enforcement, a confined write outside it reports the denial marker, a spawned child inherits the confined token, a `write`-tool, confined absolute-path script run, and `read`-tool workflow completes without a denial, a confined shell resolves and starts `rg` through `PATH`, and the `appcontainer-profile` wire operations create, release, and adopt profiles on the live helper. That last scenario reports `SKIP`, naming the ancestor grant, when the tested workspace sits below an ungranted ancestor, because the missing grant removes the shell's working directory before any command runs. Run `pnpm run verify:windows-endpoint --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`; it prints one `PASS`, `FAIL`, or `SKIP` line per scenario and ends with the `SUMMARY <passed>/<total> scenarios passed (<skipped> skipped)` line. Against the acceptance deployment with a workspace directly under the drive root, the driver runs 20 scenarios.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

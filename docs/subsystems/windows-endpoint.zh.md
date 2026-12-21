@@ -188,6 +188,20 @@ helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条
 
 这些 provider 声明 `inject = ['endpoint']`，因此这一条认证通道同时服务文件系统、subprocess 与 PowerShell provider。挂载 `tool-fs-search` 的部署在 `ripgrepPath` 里写 `rg`，由 helper 安装的 `@vscode/ripgrep` 提供；部署把 ripgrep 装在别处时，绝对路径仍然有效。
 
+受限命令的部署挂载 `@deepseek-ai/dsh-windows-endpoint/sandbox` 与 `@deepseek-ai/dsh-pwsh-endpoint/sandbox`，并设置 `runnerCommand: 'C:\Program Files\nodejs\node.exe;C:\dsh-endpoint\lib\bin.js'`，让 runner 与命令在同一个容器内启动。runner 会自行在 workspace 上授予 profile SID，并把已验证的授权记录在 profile 的 scratch 目录；另外两类授权属于部署期，因为它们都无法在大目录树上按会话重复。为 workspace 的每个中间祖先目录一次性授予仅目录的 all-application-packages 读取与遍历权限：
+
+```text
+icacls C:\projects /grant "*S-1-15-2-1:(RX)"
+```
+
+这条规则逐个作用于中间祖先：`C:\projects\repo\app` 这样的 workspace 需要在 `C:\projects` 与 `C:\projects\repo` 上各授权一次，而本身直接位于盘符根目录下的 workspace（例如 `C:\projects`）不需要任何此类授权。位于未授权祖先之下的 workspace 会把 PowerShell 的位置解析到 `C:\`，相对路径在那里失败。在验收机上实测，`C:\projects` 上的这一条仅目录规则耗时约 200 秒，与传播式授权相同，因此这一步是部署工作。为 helper 安装的 ripgrep 目录授予带文件继承子句的读执行权限，正是它让受约束的 shell 能启动 `rg.exe` 而不只是找到它：
+
+```text
+icacls C:\dsh-endpoint\node_modules\@vscode\ripgrep-win32-x64\bin /grant "*S-1-15-2-1:(OI)(RX)"
+```
+
+helper 已经把这个目录放进它启动的每个 shell（包括受约束的 shell）的 `PATH` 前面，因此这条授权才是裸 `rg` 在受限下可用的条件；仅目录的授权能让 `Get-Command rg` 解析成功，启动却以 `Access is denied` 失败。
+
 ### 网络暴露
 
 `--bind` 默认为 `127.0.0.1`。从宿主机通过 SSH 隧道或端口转发访问 helper，并让宿主机配置指向转发后的地址；预共享密钥是唯一的认证手段、没有前向保密，不应通过绑定网络接口把它发布出去。
@@ -196,7 +210,7 @@ helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条
 
 ### 验收
 
-`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，经目录浏览器 browse 后端新建一个目录，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。传入 `--runner-command '<node>;<bin.js>'` 会启动第二个挂载了受限执行器的组合并运行 AppContainer 场景：root 内的受限写入在完整强制下成功，root 外的受限写入报告沙箱拒绝标记，派生的子进程继承受限令牌，由 `write` 工具、绝对路径受限脚本执行与 `read` 工具组成的工作流不被拒绝地完成，`appcontainer-profile` wire 操作在在线 helper 上创建、释放并收养配置文件。运行 `pnpm run verify:windows-endpoint --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS`、`FAIL` 或 `SKIP`，最后打印 `SUMMARY <passed>/<total> scenarios passed (<skipped> skipped)`。
+`scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本：它在宿主机上启动真实组合，通过转发地址连接到已启动的 helper，用面向模型的 `pwsh` 与文件系统工具操作远端文件与进程，经目录浏览器 browse 后端新建一个目录，通过 `ctx.subprocess` 启动并解析一个 Windows 内置可执行文件，并覆盖 PSK 不匹配与 provider 切换后的 schema 检查。`shell-path-ripgrep` 场景要求远端 shell 的 `Get-Command rg.exe` 给出与 `ctx.subprocess.resolveExecutable('rg')` 相同的路径，因此打包的 ripgrep 必须进入 shell 继承的 `PATH`，而不只是 resolve 查询。传入 `--runner-command '<node>;<bin.js>'` 会启动第二个挂载了受限执行器的组合并运行 AppContainer 场景：root 内的受限写入在完整强制下成功，root 外的受限写入报告沙箱拒绝标记，派生的子进程继承受限令牌，由 `write` 工具、绝对路径受限脚本执行与 `read` 工具组成的工作流不被拒绝地完成，受约束的 shell 通过 `PATH` 解析并启动 `rg`，`appcontainer-profile` wire 操作在在线 helper 上创建、释放并收养配置文件。当被测试的 workspace 位于未授权的祖先之下时，最后这个场景会报告 `SKIP` 并指出祖先授权步骤，因为缺少的授权会在任何命令运行前移除 shell 的工作目录。运行 `pnpm run verify:windows-endpoint --host 127.0.0.1 --port 3082 --secret-file <path> --root C:\projects\workspace`，每个场景打印一行 `PASS`、`FAIL` 或 `SKIP`，最后打印 `SUMMARY <passed>/<total> scenarios passed (<skipped> skipped)`。在 workspace 直接位于盘符根目录下的验收部署上，驱动脚本运行 20 个场景。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
