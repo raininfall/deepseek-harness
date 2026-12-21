@@ -341,11 +341,14 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
      says, the native binary comes from the platform-specific optional package, and
      `node_modules\@koromix\koffi-win32-x64\win32_x64\koffi.node` loads on the host. Same for
      `node_modules\@vscode\ripgrep-win32-x64\bin\rg.exe`, which the helper then reports on its `ripgrep:` line.
-   The deployed helper survives its launching SSH session because `Start-Process` detaches it, and profile teardown
-   holds: after the run the HKCU AppContainer Mappings key had 157 entries and no `dsh-ac-*` name.
-   What remains here is persistence: `--install-service` supervises the helper across logoff instead of a manual
-   `Start-Process`. Address parity is fixed: the preset and the directory-picker endpoint now name `127.0.0.1:3082`
-   with the deployed helper's secret. Item 1 is done as a live configuration change.
+   The deployed helper is now supervised by Task Scheduler (done 2026-12-21): `--install-service` registered the
+   `dsh-endpoint-helper` task with the same listen settings, the manual `Start-Process` helper was stopped, the first
+   scheduled start brought the listener up, and a killed helper came back on the next five-minute repetition.
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-124347-service-supervision-live-result.txt`. The
+   task runs through the installing account's interactive token, stops at logoff, and starts again on the next
+   repetition after logon; profile teardown still holds: after the acceptance run the HKCU AppContainer Mappings key
+   had 157 entries and no `dsh-ac-*` name. Address parity is fixed: the preset and the directory-picker endpoint now
+   name `127.0.0.1:3082` with the deployed helper's secret. Item 1 is done as a live configuration change.
 3. **Confined relative paths, `cmd /c`, and `PATH` lookup.** Shipped as a deployment-time ancestor grant that this
    account cannot apply at the drive root. Options if it becomes required: a per-deployment elevated grant, or the
    low-privilege-account fallback recorded in the note.
