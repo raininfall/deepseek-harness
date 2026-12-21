@@ -11,7 +11,7 @@
  * @module @deepseek-ai/dsh-windows-endpoint/appcontainer-runner
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
   allocPtrSlot,
@@ -116,6 +116,8 @@ export interface AppContainerRunnerOptions {
   readonly native?: AppContainerRunnerNative
   /** ACL grant operation; defaults to icacls on Windows. */
   readonly grant?: (path: string, sid: string, permission: string) => void
+  /** Whether one directory's DACL already shows the SID; defaults to an icacls read-back. */
+  readonly isGranted?: (path: string, sid: string) => boolean
   /** Writes one failure or cleanup line; defaults to standard error. */
   readonly writeError?: (line: string) => void
 }
@@ -244,6 +246,51 @@ export function applyIcaclsGrant(
   }
 }
 
+/** One verified workspace grant remembered in the profile's scratch directory. */
+interface WorkspaceGrantMarker {
+  /** Absolute workspace path whose DACL was verified. */
+  readonly workspace: string
+  /** Profile SID the grant was applied for. */
+  readonly sid: string
+  /** icacls permission clause the grant carried. */
+  readonly permission: string
+}
+
+/** File name of the verified workspace grant marker inside the profile scratch directory. */
+const WORKSPACE_GRANT_MARKER = 'workspace-grant.json'
+
+/**
+ * Read the verified workspace grant marker.
+ * @param scratch - per-profile scratch directory.
+ * @returns the marker when it is readable and well formed, otherwise undefined.
+ */
+function readWorkspaceGrantMarker(scratch: string): WorkspaceGrantMarker | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(scratch, WORKSPACE_GRANT_MARKER), 'utf8'))
+    if (typeof parsed !== 'object' || parsed === null) return undefined
+    const record = parsed as { workspace?: unknown; sid?: unknown; permission?: unknown }
+    if (typeof record.workspace !== 'string' || typeof record.sid !== 'string' || typeof record.permission !== 'string') {
+      return undefined
+    }
+    return { workspace: record.workspace, sid: record.sid, permission: record.permission }
+  } catch (_readError) {
+    return undefined
+  }
+}
+
+/**
+ * Remember one verified workspace grant in the profile scratch directory.
+ * @param scratch - per-profile scratch directory.
+ * @param marker - verified workspace grant to remember.
+ */
+function writeWorkspaceGrantMarker(scratch: string, marker: WorkspaceGrantMarker): void {
+  try {
+    writeFileSync(join(scratch, WORKSPACE_GRANT_MARKER), JSON.stringify(marker))
+  } catch (_writeError) {
+    // A marker write failure leaves the verified grant in place; the next run repeats the grant.
+  }
+}
+
 /**
  * Default grant operation: invoke icacls through the host process.
  * @param path - file or directory whose DACL is edited.
@@ -260,6 +307,17 @@ function defaultGrant(path: string, sid: string, permission: string): void {
       stderr: result.stderr,
     }
   })
+}
+
+/**
+ * Default grant check: read one directory's DACL with icacls.
+ * @param path - directory whose DACL is read.
+ * @param sid - AppContainer SID string to find.
+ * @returns whether the read-back shows the SID.
+ */
+function defaultIsGranted(path: string, sid: string): boolean {
+  const result = spawnSync('icacls', [path], { encoding: 'utf8' })
+  return result.status === 0 && result.stdout.toUpperCase().includes(sid.toUpperCase())
 }
 
 /**
@@ -349,8 +407,18 @@ export function runAppContainerRunner(
     const envBase = options.env ?? process.env
     const env = buildAppContainerEnvironment(envBase, scratch, parsed.profileName)
     const grant = options.grant ?? defaultGrant
-    grant(workspace, parsed.profileSid, aclPermission(parsed.mode))
-    grant(scratch, parsed.profileSid, aclPermission(parsed.mode))
+    const isGranted = options.isGranted ?? defaultIsGranted
+    const permission = aclPermission(parsed.mode)
+    const marker = readWorkspaceGrantMarker(scratch)
+    const markerMatches = marker !== undefined
+      && marker.workspace === workspace
+      && marker.sid === parsed.profileSid
+      && marker.permission === permission
+    if (!markerMatches || !isGranted(workspace, parsed.profileSid)) {
+      grant(workspace, parsed.profileSid, permission)
+      writeWorkspaceGrantMarker(scratch, { workspace, sid: parsed.profileSid, permission })
+    }
+    grant(scratch, parsed.profileSid, permission)
     const native = options.native ?? loadNative()
     const sid = native.parseSid(parsed.profileSid)
     let launched: AppContainerLaunchedProcess | undefined

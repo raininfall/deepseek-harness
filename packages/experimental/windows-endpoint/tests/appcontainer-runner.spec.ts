@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -162,6 +162,130 @@ describe('runAppContainerRunner', () => {
     expect(request?.env.LOCALAPPDATA).toBe(join(scratch, 'home'))
     expect(request?.env.DSH_SCRATCH).toBe(scratch)
     expect(request?.sid).toBe(1n)
+  })
+
+  it('skips a verified workspace grant when the marker and DACL still show the SID', () => {
+    const workspace = temporaryDirectory()
+    const scratch = join(temporaryDirectory(), 'profile', 'scratch')
+    const first: Array<[string, string, string]> = []
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: (path, sid, permission) => first.push([path, sid, permission]),
+      native: fakeNative().native,
+    })).toBe(7)
+    expect(first).toEqual([
+      [workspace, 'S-1-15-2-1', '(OI)(CI)(M)'],
+      [scratch, 'S-1-15-2-1', '(OI)(CI)(M)'],
+    ])
+    const second: Array<[string, string, string]> = []
+    const checks: Array<[string, string]> = []
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: (path, sid, permission) => second.push([path, sid, permission]),
+      isGranted: (path, sid) => {
+        checks.push([path, sid])
+        return true
+      },
+      native: fakeNative().native,
+    })).toBe(7)
+    expect(checks).toEqual([[workspace, 'S-1-15-2-1']])
+    expect(second).toEqual([[scratch, 'S-1-15-2-1', '(OI)(CI)(M)']])
+  })
+
+  it('repeats the workspace grant when the marker matches but the read-back does not show the SID', () => {
+    const workspace = temporaryDirectory()
+    const scratch = join(temporaryDirectory(), 'profile', 'scratch')
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: () => {},
+      native: fakeNative().native,
+    })).toBe(7)
+    const grants: Array<[string, string, string]> = []
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: (path, sid, permission) => grants.push([path, sid, permission]),
+      isGranted: () => false,
+      native: fakeNative().native,
+    })).toBe(7)
+    expect(grants).toEqual([
+      [workspace, 'S-1-15-2-1', '(OI)(CI)(M)'],
+      [scratch, 'S-1-15-2-1', '(OI)(CI)(M)'],
+    ])
+  })
+
+  it.each([
+    ['invalid JSON', '{'],
+    ['a non-object value', '1'],
+    ['null', 'null'],
+    ['missing fields', '[]'],
+    ['a non-string sid', '{"workspace":"C:\\\\work","sid":1,"permission":"(OI)(CI)(M)"}'],
+    ['a non-string permission', '{"workspace":"C:\\\\work","sid":"S-1-15-2-1","permission":1}'],
+  ])('treats %s in the marker as a cache miss', (_label, marker) => {
+    const workspace = temporaryDirectory()
+    const scratch = join(temporaryDirectory(), 'profile', 'scratch')
+    mkdirSync(scratch, { recursive: true })
+    writeFileSync(join(scratch, 'workspace-grant.json'), marker)
+    const grants: Array<[string, string, string]> = []
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: (path, sid, permission) => grants.push([path, sid, permission]),
+      isGranted: () => { throw new Error('an invalid marker must not reach the DACL check') },
+      native: fakeNative().native,
+    })).toBe(7)
+    expect(grants).toEqual([
+      [workspace, 'S-1-15-2-1', '(OI)(CI)(M)'],
+      [scratch, 'S-1-15-2-1', '(OI)(CI)(M)'],
+    ])
+  })
+
+  it('re-grants when the cached marker names another workspace, SID, or mode', () => {
+    const workspace = temporaryDirectory()
+    const sid = 'S-1-15-2-1'
+    const permission = '(OI)(CI)(M)'
+    for (const marker of [
+      { workspace: `${workspace}-other`, sid, permission },
+      { workspace, sid: 'S-1-15-2-2', permission },
+      { workspace, sid, permission: '(OI)(CI)(RX)' },
+    ]) {
+      const scratch = join(temporaryDirectory(), 'profile', 'scratch')
+      mkdirSync(scratch, { recursive: true })
+      writeFileSync(join(scratch, 'workspace-grant.json'), JSON.stringify(marker))
+      const grants: Array<[string, string, string]> = []
+      expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+        platform: 'win32',
+        env: {},
+        grant: (path, sidValue, permissionValue) => grants.push([path, sidValue, permissionValue]),
+        isGranted: () => { throw new Error('a mismatched marker must not reach the DACL check') },
+        native: fakeNative().native,
+      })).toBe(7)
+      expect(grants).toEqual([
+        [workspace, sid, permission],
+        [scratch, sid, permission],
+      ])
+    }
+  })
+
+  it('keeps the verified grant when the marker cannot be read or written', () => {
+    const workspace = temporaryDirectory()
+    const scratch = temporaryDirectory()
+    mkdirSync(join(scratch, 'workspace-grant.json'))
+    const grants: Array<[string, string, string]> = []
+    expect(runAppContainerRunner(runnerArgv(workspace, scratch), {
+      platform: 'win32',
+      env: {},
+      grant: (path, sid, permission) => grants.push([path, sid, permission]),
+      isGranted: () => { throw new Error('an unreadable marker must not reach the DACL check') },
+      native: fakeNative().native,
+    })).toBe(7)
+    expect(grants).toEqual([
+      [workspace, 'S-1-15-2-1', '(OI)(CI)(M)'],
+      [scratch, 'S-1-15-2-1', '(OI)(CI)(M)'],
+    ])
   })
 
   it('accepts read-only and creates a missing scratch root', () => {
