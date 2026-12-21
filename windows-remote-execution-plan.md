@@ -328,8 +328,8 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
    helper-created secret, and npm-installed `koffi` 3.1.1 and `@vscode/ripgrep` 1.18.0. `node lib\bin.js --port 3082`
    listens on the host's loopback, the Mac reaches it at
    `127.0.0.1:3082`, and the driver finished 18/18 with exit code 0.
-   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt`. Two parts of the
-   deployment section need the precision learned here:
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt`. The deployment
+   section records the two precisions learned here:
    - The forward cannot be an `ssh -L` over the port-2225 simple-ssh server: that server rejects `direct-tcpip` with
      `unknown channel type`, and the TLS handshake resets. A second `tunnelx-client.exe -conf` config
      (`C:\dsh-endpoint\client-accept-3082.yml`, tunnel `endpoint-accept` remote 3082 to `127.0.0.1:3082`) leaves

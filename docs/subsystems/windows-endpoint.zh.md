@@ -158,6 +158,8 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 
 `dsh-endpoint-helper` 是包的 bin；当该 shim 不在 `PATH` 上时，`node lib\bin.js` 接受同样的选项。发布之后，在该目录执行 `npm install @deepseek-ai/dsh-endpoint-helper` 会安装同样的布局与 shim。首次运行会创建 secret 文件，父目录权限为 0700、文件权限为 0600，把值以 `generated secret: <secret>` 打印一次，并用 `icacls /inheritance:r /grant:r "<account>:F"` 把它限制到部署账户。之后的运行只读取文件、只打印 `secret file: <path>`，从不改写或轮换它。
 
+在 npm 12 上，上面的 `npm install` 会为 Koffi 打印 `npm warn install-scripts`，因为 npm 12 阻止了该包的 install script。这个警告不影响部署：Koffi 的原生二进制来自平台对应的可选包（`@koromix/koffi-win32-x64`），不运行该脚本也能加载；ripgrep 的可选二进制包同理。
+
 helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条属于部署账户的计划任务，每五分钟重复一次并在 helper 退出后重新启动它，`--uninstall-service` 删除该任务。[helper 包](../../packages/experimental/endpoint-helper/README.zh.md#service-supervision)说明了它所需的会话条件与接受的启动延迟。
 
 ### 在宿主机上
@@ -189,6 +191,8 @@ helper 可以监督自己：`dsh-endpoint-helper --install-service` 注册一条
 ### 网络暴露
 
 `--bind` 默认为 `127.0.0.1`。从宿主机通过 SSH 隧道或端口转发访问 helper，并让宿主机配置指向转发后的地址；预共享密钥是唯一的认证手段、没有前向保密，不应通过绑定网络接口把它发布出去。
+
+使用 `ssh -L` 的转发需要服务器支持 `direct-tcpip`；验收部署的 2225 端口 simple-ssh 服务器会以 `unknown channel type` 拒绝，随后 TLS 握手重置。该部署改用第二个 tunnel client 转发端点：`tunnelx-client.exe -conf C:\dsh-endpoint\client-accept-3082.yml` 定义从远端 3082 到 helper `127.0.0.1:3082` 的隧道 `endpoint-accept`，同时不改动 `C:\projects\client.yml` 及其 ssh/NFS 隧道。转发用的监听端口由宿主机上的 tunnel 服务器持有，因此在该 client 注册之前端口显示为关闭。
 
 ### 验收
 

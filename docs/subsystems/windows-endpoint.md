@@ -158,6 +158,8 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 
 `dsh-endpoint-helper` is the package bin; where the shim is not on `PATH`, `node lib\bin.js` takes the same options. Once the release is published, `npm install @deepseek-ai/dsh-endpoint-helper` in that directory installs the same layout and the shim. The first run creates the secret file with a parent directory mode of 0700 and a file mode of 0600, prints it once as `generated secret: <secret>`, and restricts it with `icacls /inheritance:r /grant:r "<account>:F"` to the deploying account. Later runs read the file, print only `secret file: <path>`, and never rewrite or rotate it.
 
+On npm 12, the `npm install` line above prints `npm warn install-scripts` for Koffi because npm 12 blocks the package's install script. The warning is harmless: Koffi's native binary comes from the platform-specific optional package (`@koromix/koffi-win32-x64`) and loads on the machine without that script, and ripgrep's optional binary package behaves the same way.
+
 The helper can supervise itself: `dsh-endpoint-helper --install-service` registers a scheduled task of the deploying account that repeats every five minutes and starts the helper again after it exits, and `--uninstall-service` removes that task. The [helper package](../../packages/experimental/endpoint-helper/README.md#service-supervision) states the session it needs and the start latency it accepts.
 
 ### On the harness host
@@ -189,6 +191,8 @@ The providers declare `inject = ['endpoint']`, so the one authenticated channel 
 ### Network exposure
 
 `--bind` defaults to `127.0.0.1`. Reach the helper from the harness host through an SSH tunnel or port forward and keep the host configuration on the forwarded address; the pre-shared key is the only authentication, has no forward secrecy, and should not be published by binding a network interface.
+
+A forward that uses `ssh -L` needs a server that carries `direct-tcpip`; the acceptance deployment's port-2225 simple-ssh server rejects it with `unknown channel type`, and the TLS handshake resets. That deployment forwards the endpoint through a second tunnel client instead: `tunnelx-client.exe -conf C:\dsh-endpoint\client-accept-3082.yml` defines tunnel `endpoint-accept` from remote 3082 to the helper's `127.0.0.1:3082` and leaves `C:\projects\client.yml` and its ssh/NFS tunnels untouched. The harness host's tunnel server owns the forwarded listener, so the port reads closed until that client registers.
 
 ### Acceptance
 
