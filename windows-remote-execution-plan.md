@@ -1,64 +1,89 @@
-# Windows remote execution plan
+# Windows remote execution: audit and remaining work
+
+Status: the confinement build described below is committed on `feat/windows-endpoint-sandbox-wiring` and not yet
+merged to `master`; this document is the audit record plus the open work. Every path, line, and number here was
+re-checked against the tree and the live Windows host on 2026-12-21.
 
 ## What the audit found, and what this plan is for
 
 The note at [`.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md`](.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md)
 describes the remote-control plane against the code as it was when the note was written, and the code has
 moved since. A claim-by-claim audit against the current tree shows the core design holds — the two-plane split,
-the `127.0.0.1` listen with PSK gating, and the four packages (`endpoint-transport`, `fs-endpoint`,
-`subprocess-endpoint`, `endpoint-helper`) are all as described, and every operational number quoted here was
-read from the live tree. What no longer holds is the note's boundary:
+the `127.0.0.1` listen with PSK gating, and the endpoint package family are all as described. What no longer
+holds is the note's boundary:
 
-- The note (lines 170-174) says the work is delivered, tests pass, and the only remaining items are
-  an interactive `pwsh`, an `install.ps1`, and an MSIX packaging spike. The tree now has three more
-  packages, a driver script, two overlay presets, a signed installer chain, and four agent notes dated
-  after the audit's design window. Most of that backlog is done; two items are not.
-- The note's `## Boundary` says "mount `dsh-remote-cli` and the local tools disappear". That is exactly
-  what the shipped behavior is **not**: a session with an endpoint mounted keeps its local tools. This plan
-  takes that behavior as the requirement, records the security consequence as a decision to confirm, and
-  closes the one gap in the remote path that the old note predates: the remote shell runs with no sandbox at all.
-- The note says "the endpoint carries no sandbox primitive". Still true, and now load-bearing in a way it
-  wasn't before: the endpoint's own fs provider runs `LocalFileSystem` (`packages/experimental/fs-endpoint/src/index.ts:37`),
-  whose confine path is `ConfineError('not supported')` (`packages/fs/file-system/src/local.ts:131`), and
-  nothing else enforces a mode on it. `danger-full-access` is the normal DSH file mode, so every remote
-  write is a host write with no gate.
-
-Everything below is a plan. No behavior in the remote path changes until this document is agreed.
+- The earlier note said the work was delivered and that only an interactive `pwsh`, an `install.ps1`, and an MSIX
+  spike remained. The tree now has the executor and sandbox entries, the acceptance driver, and the confinement
+  design. That backlog is done; `install.ps1` and the MSIX spike were never built and are dropped (see
+  "What never existed in this tree").
+- An endpoint session keeps its local tools. That is shipped behavior, and the note states it as a decision at
+  [.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md#L23](.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md#L23):
+  the Mac and the endpoint are one trust domain and the local tools are what let a remote session read its own
+  repo. The remaining gap the old note predates was that the remote shell ran with no sandbox at all;
+  `dsh-pwsh-endpoint/sandbox` closes it as an opt-in entry.
+- The endpoint's own fs family runs the plain local provider on the helper: `packages/experimental/fs-endpoint/src/helper.ts:308`
+  mounts `LocalFileSystem` from `@deepseek-ai/dsh-fs-local`, and `packages/fs/fs/src/index.ts:147` returns
+  `undefined` from `FileSystem.sandboxMode` for a backend that never confines. `dsh-fs-endpoint` therefore fences
+  model-supplied paths with `allowedRoots` (`packages/experimental/fs-endpoint/src/index.ts:115`) but enforces no
+  DSH file mode. There is no `ConfineError` type anywhere in the tree; the sandbox seam throws
+  `SandboxUnavailableError` (`packages/sandbox/sandbox/src/index.ts:150`) and `SandboxPreparationError`
+  (`packages/sandbox/sandbox/src/index.ts:182`).
 
 ## Where the implementation actually stands
 
 | Area | Current state | Evidence |
 | --- | --- | --- |
-| Endpoint process | `endpoint-helper` is a static bundle, self-contained, with a `--config` file so a long secret never crosses a shell or a command line | `packages/experimental/endpoint-helper/package.json` |
-| Wire ops | 16 `fs.*` ops; `subprocess.spawn`, `kill`, `read-stream`, `wait`, `read-all`, `resolve-executable`, `environment` | `packages/experimental/fs-endpoint/src/wire.ts`, `packages/experimental/subprocess-endpoint/src/wire.ts:12-18` |
-| Stream recovery | `stream_open` takes `offset`/`limit` and returns `totalLines`; `read_stream` is a `hasMore` pull loop; the client replays open streams on reconnect and returns them to the top of the queue | `packages/experimental/fs-endpoint/src/wire.ts:196-224`, `src/index.ts:591-596` |
-| Termination | `kill` returns immediately; the Job Object is closed only after `wait` or `read-all` | `packages/subprocess/win32-process/src/process.ts:511-519` |
-| Search | ripgrep runs on the Windows machine by absolute path, or on the Mac if the session is WSL; `rg` needs `--pcre2` | `packages/experimental/tool-fs-search/src/glob.ts:52-57`, `src/grep.ts:50-55` |
-| Profiles and presets | `windows-remote.yml` mounts 5 experimental + 13 official plugins; `windows-remote-core.yml` omits the 5; two presets exist | `packages/bundle/full/cordis.yml:68-82`, `packages/preset/src/presets.ts` |
-| Installer | 3-stage chain: `install.ps1` generates `install-config.json` from the Mac driver; `deploy.ps1` does self-verification and writes `install-state.json`; `setup-windows-endpoint.ps1` carries a staged secret, registers a Scheduled Task, opens a loopback firewall rule, and keeps a staged copy of the bundle at `endpoint-helper.bundle.json` | `scripts/windows/` |
-| Driver | `scripts/verify-windows-endpoint.ts` runs 14 named scenarios against the live endpoint, `--json` output, exit codes 0/1/2 | `scripts/verify-windows-endpoint.ts` |
-| SSH and NFS | `ssh` tool with 3 backends (bundled OpenSSH, Windows OpenSSH, Git Bash), `pool` mode default, `known_hosts` seeded by `sync-ssh-known-hosts.ps1`; NFS share creation via `setup-nfs.ps1`, mounted `soft`/`intr` | `packages/experimental/ssh/src/pwsh.ts`, `scripts/windows/setup-nfs.ps1` |
-| Remote desktop | `d2` is a self-contained single-file client that runs **on the Mac** and drives the RDP server **on the Windows box** — the reverse of the original note's premise. `rdp-check.ps1` runs on Windows. `d2-rs` is the Rust rewrite of `d2`, built on `ironrdp` | `/Users/rain/d2/README.md`, `scripts/windows/rdp-check.ps1`, `/Users/rain/d2/d2-rs/` |
+| Endpoint process | `endpoint-helper` is a tsdown bundle exposing `bin: lib/bin.js`. `koffi` stays external because its native binary belongs to the installing machine, and ripgrep is installed beside it. Its options are `--port`, `--bind`, `--secret-file`, `--show-secret`, `--install-service`, `--uninstall-service`, `--service-task-name`, `--help`; there is no `--config`, and `--secret-file` is what keeps the secret off the command line | `packages/experimental/endpoint-helper/tsdown.config.ts:22`, `src/args.ts:125-150` |
+| Wire ops | 17 `fs.*` ops; `subprocess.resolve-executable` and `subprocess.environment`; the three process primitives `spawn`, `read-stream`, `kill` | `packages/experimental/fs-endpoint/src/wire.ts:15-63`, `packages/experimental/subprocess-endpoint/src/wire.ts:15-18`, `packages/experimental/windows-endpoint/src/primitives.ts:24-30` |
+| Stream recovery | `fs.streamOpen` takes only a target and returns a stream id; `fs.streamNext` is a `{done, data}` pull loop. There is no offset/limit/totalLines on open and no reconnect replay: a settled channel is never reused and nothing it carried is replayed, and open streams are closed when the provider unloads | `packages/experimental/fs-endpoint/src/wire.ts:208-212,354`, `src/index.ts:113,259-262`, `packages/experimental/endpoint/src/index.ts:7-8,87-89` |
+| Termination | `kill` releases the kill-on-close Job and acknowledges; the exit frame follows when the process settles, and settling releases the Job too. The Job is created per process, so transport loss or `kill` ends the whole tree | `packages/experimental/windows-endpoint/src/helper.ts:341-344,354-358`, `packages/subprocess/win32-process/src/process.ts:353` |
+| Search | ripgrep resolves through the subprocess provider's execution world; `ripgrepPath` names it and the helper prepends its own ripgrep directory to the spawned `PATH`, so a bare `rg` works. No WSL branch and no `--pcre2` exist in the search code | `packages/fs/tool-fs-search/src/glob.ts:57`, `src/grep.ts:55`, `packages/experimental/endpoint-helper/src/ripgrep.ts:37-46` |
+| Deployment composition | Shipped as documentation, not as a repo profile: the subsystem page gives the Windows-side and harness-host steps. The user's live Web profile mounts a `windows` preset whose isolated remote-world group runs 12 rows against `127.0.0.1:3083` | `docs/subsystems/windows-endpoint.md#deployment`, `packages/experimental/endpoint-helper/README.md:33` |
+| Driver | `scripts/verify-windows-endpoint.ts` runs 18 named scenarios (13 base plus 5 AppContainer rows that SKIP without `--runner-command`), `--json`, exit codes 0/1/2; CLI validation is pinned by a spec | `scripts/verify-windows-endpoint.ts:137-141,250-251`, `scripts/verify-windows-endpoint.spec.ts` |
+| SSH and NFS | Not part of this repo. `~/win` is the Mac's NFSv4 mount of `C:\projects`, served by the host's own `C:\projects\go-nfs` (`osnfs.exe`); the harness SSH packages are `packages/ssh/*` | host `C:\projects\go-nfs`, `packages/ssh/ssh/src/helper.ts` |
 
-Also present in the tree, not in the old note, and not part of this plan's scope except as consumers:
-`windows-endpoint` (the model-facing `pwsh` tool), `remote-workspace` (GUI panels), `dsh-remote-cli`,
-`desktop-self-test`, `desktop-control`, `browser-spa`, `computer-use`, and the `dsh-rdp-*` plugins under
-`packages/rdp/`.
+The old "Remote desktop" row is removed. `/Users/rain/d2`, `d2-rs`, `scripts/windows/rdp-check.ps1`, and
+`packages/rdp/` do not exist in this checkout or on the host, so this plan carries no claim about them.
 
-## The hole this plan closes: remote command confinement
+### What never existed in this tree
 
-`dsh-shell`'s confine point is one line, and it is the natural seam:
-`packages/shell/src/index.ts:867` does `await sandbox.confine(argv, policy, signal)` before every command.
-On macOS the provider wraps the argv in `sandbox-exec`. The endpoint has no equivalent, so a remote
-`pwsh` call is an unconstrained `pwsh -Command` on the Windows host: `Remove-Item C:\\...` runs as far as
-the Windows account allows, and no session policy narrows that.
+The pre-audit version of this table cited paths that no checkout of this repository has ever contained.
+Verified 2026-12-21 against the working tree, all local branches, `git log --all -- <path>`, the sibling
+checkout at `/Users/rain/lab/deepseek-harness`, and the Windows host under `C:\projects`:
 
-Windows does have a mechanism that fits this seam, and it is already used for a related purpose in this repo.
-AppContainer is a Windows security container with its own SID, a capability-SID ACL model, and a restricted-token
-process launch; a process inside it sees the filesystem only where its SID has been granted access. The repo
-already creates and deletes these profiles with PowerShell:
-`scripts/windows/setup-nfs.ps1:39` runs `New-AppContainerProfile` and `:119` runs
-`Remove-AppContainerProfile`. So the primitive is proven on this machine; what's missing is the launch path.
+| Cited | Reality |
+| --- | --- |
+| `scripts/windows/` with `install.ps1`, `deploy.ps1`, `setup-windows-endpoint.ps1`, `setup-nfs.ps1`, `rdp-check.ps1`, `sync-ssh-known-hosts.ps1` | the directory has never existed; supervision is `dsh-endpoint-helper --install-service` (`packages/experimental/endpoint-helper/src/args.ts:138`) |
+| `packages/bundle/full/cordis.yml:68-82` | `packages/bundle/` holds `base`, `headless`, `web-app`, `acp-app`, `sdk-app`, `sdk-minimal`; there is no `full`, and no bundle names an endpoint plugin |
+| `packages/preset/src/presets.ts`, `windows-remote.yml`, `windows-remote-core.yml` | `packages/preset/` holds `agent-preset`, `agent-preset-registry`, `persona`; no repo file names `windows-remote` |
+| `packages/experimental/endpoint-transport` | the transport lives in `packages/experimental/windows-endpoint/src/transport.ts`; the channel owner is `packages/experimental/endpoint` (`@deepseek-ai/dsh-endpoint`) |
+| `packages/experimental/windows-endpoint/src/pwsh.ts`, `packages/experimental/ssh/src/pwsh.ts`, `packages/fs/sandbox/src/index.ts`, `packages/shell/src/index.ts:867`, `packages/fs/file-system/src/local.ts` | none exist; the real files are in the rows below |
+| `dsh-remote-cli`, `remote-workspace`, `desktop-self-test`, `browser-spa`, `dsh-rdp-*` | no such packages, and the string `dsh-remote-cli` appears nowhere in the tree except in this document's earlier draft |
+
+The AppContainer profile lifecycle is not PowerShell either. It is koffi against `userenv.dll`:
+`CreateAppContainerProfile`, `DeleteAppContainerProfile`, and
+`DeriveAppContainerSidFromAppContainerName` at `packages/experimental/windows-endpoint/src/appcontainer-profile.ts:228-232`,
+with the `dsh-ac-` sweep prefix at `packages/experimental/windows-endpoint/src/appcontainer-profile.ts:21`.
+The launch path is not an edit to `koffi.ts`, which is a 10-line lazy require: the constants live in
+`packages/subprocess/win32-process/src/abi.ts:22,58,60,76` and the attribute-list build in
+`packages/subprocess/win32-process/src/process.ts:488-519`.
+
+## The hole this plan closed: remote command confinement
+
+The seam is `ctx.sandbox`. `SandboxProvider` (`packages/sandbox/sandbox/src/index.ts:209-229`) exposes one
+abstract operation, `confine(argv, policy, signal)`, which returns the argv to spawn in place of the caller's
+(`ConfinedArgv`, `packages/sandbox/sandbox/src/index.ts:114`). Every confining executor calls it before joining a
+command line: `packages/shell/bash-sandbox/src/index.ts:188`, `packages/shell/pwsh-sandbox/src/index.ts:195`. On
+macOS the provider wraps the argv in `sandbox-exec`. Before this branch the endpoint had no equivalent, so a remote
+`pwsh` call was an unconstrained `pwsh -Command` on the Windows host: `Remove-Item C:\\...` ran as far as the Windows
+account allows, and no session policy narrowed that.
+
+Windows has a mechanism that fits this seam: AppContainer, a security container with its own SID, a capability-SID ACL
+model, and a restricted-token process launch; a process inside it sees the filesystem only where its SID has been
+granted access. The endpoint helper now owns that profile directly through koffi against `userenv.dll`
+(`packages/experimental/windows-endpoint/src/appcontainer-profile.ts:228-232`), and the earlier probe on the same
+machine used throwaway C# compiled by `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`
+(present on the host, verified 2026-12-21).
 
 Confining a remote command means three separate problems, and they should be built in this order:
 
@@ -68,8 +93,10 @@ Confining a remote command means three separate problems, and they should be bui
    the private `user32!CreateProcessForAppContainer`, which is not a
    supported API and must not be used. The supported attribute-list route needs
    `InitializeProcThreadAttributeList` / `UpdateProcThreadAttribute` / `DeleteProcThreadAttributeList` via FFI,
-   with `EXTENDED_STARTUPINFO_PRESENT` on `CreateProcessW`. This is an extension of
-   `packages/subprocess/win32-process/src/koffi.ts`, whose existing helpers cover handles, jobs and pipes only.
+   with `EXTENDED_STARTUPINFO_PRESENT` on `CreateProcessW`. That lives beside the existing spawn paths in
+   `packages/subprocess/win32-process/src/abi.ts` (the constants) and
+   `packages/subprocess/win32-process/src/process.ts:488-519` (the attribute-list build);
+   `packages/subprocess/win32-process/src/koffi.ts` is only the lazy `koffi` require.
 2. **Map a DSH sandbox policy onto it.** A policy has a writable list and a read-only list. Under a deny-by-default
    ACL the writable list is what must be granted; the read-only list must stay reachable, which needs explicit
    grants because a container has no ambient read — see the Stage 0 result. `workspace-write` becomes: grant the
@@ -80,7 +107,7 @@ Confining a remote command means three separate problems, and they should be bui
    in a Job Object, killed on channel close); profile cleanup has to join it, and the driver has to be able to
    demonstrate it.
 
-### Build it behind a probe
+### Built behind a probe
 
 Step 1 has three plausible failure modes — the attribute list rejects the block array under the current process's
 own restrictions, the shell's own child processes are confined to something different than the shell, or PowerShell
@@ -96,13 +123,19 @@ itself refuses to start in a container — and none of them is visible until a p
   session believes it. The fallback is instead to keep remote commands unconfined and mark them as such in
   every report (see the presentation section), which is the honest current state.
 - **Stage 1:** `AppContainerFileSystemSandbox` implementing the `SandboxProvider` service contract, mounted only
-  when the session is bound to an endpoint. The interface to match is `packages/fs/sandbox/src/index.ts:47-103`:
-  `confine` / `supports` / `wrap` / `run` / `capabilities`. Reuse the existing `ConfineError` codes; do not invent new ones.
-- **Stage 2:** the profile lifecycle bound to the endpoint session, with `Remove-AppContainerProfile` on close and a
-  startup sweep of orphaned profiles from previous runs (by name prefix).
-- **Stage 3:** wire it into `dsh-shell`'s confinement decision so a confined remote command takes the same code path
-  as a local one, and the tool reports the outcome as one of two things, never ambiguously: `confined: true` with
-  the profile name, or `confined: false` with the reason.
+  when the session is bound to an endpoint. The interface to match is `packages/sandbox/sandbox/src/index.ts:209-229`:
+  one abstract `confine`. Failures reuse the seam's existing classes, `SandboxPreparationError`
+  (`packages/sandbox/sandbox/src/index.ts:182`) and `SandboxUnavailableError` (`packages/sandbox/sandbox/src/index.ts:150`);
+  there is no `ConfineError` in this tree. The provider is
+  `packages/experimental/windows-endpoint/src/appcontainer-sandbox.ts:102`.
+- **Stage 2:** the profile lifecycle bound to the endpoint session, with `DeleteAppContainerProfile` on close and a
+  startup sweep of orphaned profiles by the `dsh-ac-` name prefix
+  (`packages/experimental/windows-endpoint/src/appcontainer-profile.ts:21`).
+- **Stage 3:** a confining executor entry so a confined remote command takes the same code path as a local one and
+  reports one of two things, never ambiguously. That is `@deepseek-ai/dsh-pwsh-endpoint/sandbox`
+  (`packages/experimental/pwsh-endpoint/src/sandbox.ts:50`), which injects `endpoint`, `sandbox`, and `sandboxPolicy`
+  and calls `ctx.sandbox.confine` at `packages/experimental/pwsh-endpoint/src/sandbox.ts:226`. The report carries
+  `sandbox: { mode, denied, enforcement }` plus `location: 'remote'`, the same facts the local confining executor publishes.
 
 ## Stage 0 result: the supported launch path works here (measured 2026-12-15)
 
@@ -112,9 +145,11 @@ failed was wrong, and both causes were probe bugs — see "The two layout bugs",
 code and can repeat them.
 
 Probes live on the Windows box at `C:\projects\ac_probe`, reachable from the Mac at `/Users/rain/win/ac_probe`:
-throwaway C# compiled with `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`, plus Node v26.13.0 with
-`koffi` 2.15.1. The tested account is `asia\79019` reached over `ssh -p 2225` — a non-elevated Session 1 token, the
-context the endpoint helper is registered in — so a pass is a pass in the deployment context, not only interactively.
+throwaway C# compiled with `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (verified present 2026-12-21),
+plus Node v26.13.0. The probe directory now holds `koffi` 3.5.0 installed in place, so the version the probe used
+on 2026-12-15 is no longer recoverable from it; the shipped code declares no pinned probe version. The tested account
+is `asia\79019` reached over `ssh -p 2225` — a non-elevated Session 1 token, the context the endpoint helper is
+registered in — so a pass is a pass in the deployment context, not only interactively.
 
 The decisive probe is `p53.cs`: a fresh per-session profile from `CreateAppContainerProfile`, `FileSystemRights.Modify`
 granted on a workspace subdirectory, then each assertion through `CreateProcessW` with
@@ -143,20 +178,24 @@ Every earlier failure traced to two mistakes in the probe's own declarations:
 - `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` is `0x00020009`. `0x0002000D` is `PROC_THREAD_ATTRIBUTE_JOB_LIST`.
   Passing a `SECURITY_CAPABILITIES` under the job-attribute id is what produced `ERROR_INVALID_HANDLE` (6).
 
-The verified sizes, which the koffi port in `packages/subprocess/win32-process/src/koffi.ts` must use:
+The verified sizes, which the shipped port uses (`packages/subprocess/win32-process/src/abi.ts:22,58,60,76`):
 `sizeof(SECURITY_CAPABILITIES)` = 24 on x64 (`IntPtr` + `IntPtr` + two `uint`); the attribute value is a **pointer
 to** that struct, 8 bytes, not the struct inline; `cb` = `sizeof(STARTUPINFOEXW)` = 112 with `lpAttributeList` at
-offset 104. Declare the attribute value as `SECURITY_CAPABILITIES*` and the `CreateProcessW` startup-info argument
+offset 104. The attribute value is declared as `SECURITY_CAPABILITIES*` and the `CreateProcessW` startup-info argument
 as `STARTUPINFOEX*`.
 
-### The NFS premise was wrong, and that deletes a stage of work
+### The NFS premise was wrong, and that deleted a stage of work
 
 The endpoint's workspace on the Windows box is local NTFS, not a network mount: `C:\projects` is an ordinary
-directory and `fsutil reparsepoint query C:\projects` reports "The file or directory is not a reparse point".
-`scripts/windows/setup-nfs.ps1` publishes `C:\projects` **to the Mac**, so the Mac is the NFS client and no
-Windows-side process traverses a redirector. Confinement grants on the workspace are plain local NTFS ACLs, and
-there is no mount or impersonation-level interaction left to measure: item 5 reduces to re-running the `p53`
-assertions through the real provider.
+directory and `fsutil reparsepoint query C:\projects` reports "Error 4390: The file or directory is not a reparse
+point" (re-measured 2026-12-21). The NFS server on that machine publishes `C:\projects` **to the Mac**, so the Mac is
+the NFS client and no Windows-side process traverses a redirector. Confinement grants on the workspace are plain
+local NTFS ACLs, and there is no mount or impersonation-level interaction left to measure: item 5 reduced to
+re-running the `p53` assertions through the real provider.
+
+That server is not part of this repository. It runs from the host's own `C:\projects\go-nfs` as `osnfs.exe`, kept up
+by `win-command-supervisor.exe`, and is forwarded to the Mac by `tunnelx` (port 41124). Nothing in the tree
+configures it, so this document makes no claim about its scripts.
 
 ### Two constraints Stage 1 must honor
 
@@ -169,9 +208,16 @@ assertions through the real provider.
 - **Grant write with execute, and share the capture handle.** Write needs `FileSystemRights.Write |
   FileSystemRights.ExecuteFile`, because execute on the directory ACE is what lets the container traverse into the
   grant. An output-capture handle handed to a confined child needs `FILE_SHARE_READ | FILE_SHARE_WRITE`; creating it
-  with disposition `CREATE_ALWAYS` fails in the child, which cannot delete the parent's file. Confined PowerShell
-  also emits one harmless startup line on stdout — `Attempting to perform the InitializeDefaultDrives operation on
-  the 'FileSystem' provider failed.` — which the provider must strip or annotate, or the model reads it as a failure.
+  with disposition `CREATE_ALWAYS` fails in the child, which cannot delete the parent's file. The shipped runner uses
+  the icacls spelling `(OI)(CI)(M)` for `workspace-write` and `(OI)(CI)(RX)` for `read-only`, then reads the DACL back
+  to confirm the SID landed (`packages/experimental/windows-endpoint/src/appcontainer-runner.ts:181,220-243`).
+- **Confined PowerShell's startup line is not stripped.** The probe saw `Attempting to perform the InitializeDefaultDrives
+  operation on the 'FileSystem' provider failed.`, and this document's plan said to strip or annotate it. That was not
+  implemented: the string appears nowhere in `packages/` or `scripts/`, so the executor forwards it with the command's
+  other output. The design note records it as stderr (the probe record said stdout, and the probe directory keeps no
+  re-runnable artifact for that row, so the stream is unresolved); the driver's confined scenarios assert on substrings,
+  so the line passes through into a model-visible report. It is cosmetic, not a failure signal — the open item is
+  whether to annotate it, not whether confinement works.
 
 ### Confined environment block and staged tools (measured 2026-12-15, probes p70-p79)
 
@@ -180,7 +226,7 @@ Beyond file ACLs, two surfaces decide whether a confined command works at all: t
 - **The environment block is a `CreateEnvironmentBlock` copy with overrides, and `LOCALAPPDATA` may not be absent.** Build it from `CreateEnvironmentBlock(token, NULL, FALSE)` on the launching user's primary token — the profile directory must already exist — then apply overrides as a sorted UTF-16 `KEY=VALUE\0…\0\0` block passed with `CREATE_UNICODE_ENVIRONMENT`. Dropping `LOCALAPPDATA` from an otherwise working block makes `CreateProcessW` fail with `ERROR_ENVVAR_NOT_FOUND` (203): shell32 initializes the container profile from it (probes p70/p79, each with a positive control row in the same block). The earlier `CREATE_UNICODE_ENVIRONMENT`-flag hypothesis for launch failures was falsified (p58/p64); the mandatory variable was the real rule.
 - **Windows redirects `LOCALAPPDATA` and `TEMP` inside the container.** Whatever `LOCALAPPDATA` you set, the child sees `LOCALAPPDATA = <that value>\Packages\<profile-name>\AC` and `TEMP = that\AC\Temp`; a `TEMP` you set to a granted scratch directory does not survive the redirect (p79). So point `LOCALAPPDATA` at a granted-MODIFY directory — the derived per-container scratch then creates and writes fine (`mkdir -p` first; Windows does not pre-create it, and writes into `AC\Temp` succeed after one retry) — and give the provider its own explicit scratch variable (e.g. `DSH_SCRATCH`) rather than trusting `TEMP`.
 - **Stage Git as a portable tree and it self-locates.** Copy the Git install to `root\bin\` (git.exe + DLLs), `root\libexec\git-core\`, `root\share\`, and drop a `.portable` marker file at `root\`. Confined `root\bin\git.exe` then finds its own exec path and templates with no environment help: `init`, `add`, `commit`, `log`, `status`, `diff`, `blame`, `fsck` all exit 0 with zero warnings on a workspace-rooted repo (p77). The alternative — binaries anywhere, explicit `GIT_EXEC_PATH` + `GIT_TEMPLATE_DIR` — also gives a full clean workflow (p75) but leaves one harmless `unable to access 'D:/git-sdk-64/.../gitattributes'` warning per status-like command from the static-install fallback.
-- **The repo's ancestor chain must be container-readable, because a denied ancestor stat is a hard failure.** Upward `.git` discovery stats every ancestor until it finds `.git`; a stat denial surfaces as `fatal: failed to stat '<ancestor>': Permission denied` (exit 128), not a silent stop. `C:\` and `C:\projects` carry the built-in "ALL APPLICATION PACKAGES" read ACE, so a workspace-rooted chain passes without granting anything extra, and once `.git` is found discovery stops before reaching them. `C:\ProgramData` and `C:\Users\<name>` lack that ACE and their DACLs are not writable from the deployment account (`icacls` on them: Access denied), so a *repo* placed on those chains fails even after its own directory is granted. Confinement therefore supports repos under `C:\projects` (or any chain whose ancestors already grant the container), and placing a repo on `C:\ProgramData` is out.
+- **The repo's ancestor chain must be container-readable, because a denied ancestor stat is a hard failure.** Upward `.git` discovery stats every ancestor until it finds `.git`; a stat denial surfaces as `fatal: failed to stat '<ancestor>': Permission denied` (exit 128), not a silent stop. An earlier draft of this document claimed `C:\` and `C:\projects` carry the built-in ALL APPLICATION PACKAGES read ACE. **That is false on this host** — measured 2026-12-21 by `icacls` on each path: `C:\`, `C:\projects`, `C:\Users`, `C:\Users\79019`, `C:\Users\Public`, and `C:\ProgramData` all lack the S-1-15-2-1 ACE, while `C:\Windows` and `C:\Windows\System32\drivers\etc\hosts` grant it. The deployment account cannot add it at the drive root (that needs elevation it lacks), so a confined shell reaching a workspace only by absolute path, with relative paths and `cmd /c` failing, is the shipped behavior — recorded in the design note and reproduced by the driver. `C:\Users\<name>` also carries no such ACE and is not writable from the deployment account, so placing a repo there is out.
 - **Do not rely on `GIT_CEILING_DIRECTORIES` on Windows.** Its list separator is `:`, which chops drive-letter values (`C:\x` parses as `C` + `\x`), and it is unnecessary anyway: the ancestor stat fails loud on its own (p76).
 - **Confined `node` needs `--preserve-symlinks-main` to load a script file.** Plain `node <file>` inside the container resolves the main's realpath and dies `EPERM: operation not permitted, lstat 'C:\'`; `node -e <code>` and `node --preserve-symlinks-main <file>` both work (p71). World-readable files (`C:\Windows\win.ini`) stay readable inside the container — expected for RX ACEs, accepted.
 - **Probe hygiene for Stage 1's test suite:** each probe creates a fresh AC profile and the grants are per-SID — create every directory *before* `icacls` on it, and grant the whole directory set (binaries RX, home/scratch/output M, workspace repo M) to the *current* SID, or every row exits `3221225781` (DLL-not-found from unreadable staging) or gle 203.
@@ -190,61 +236,56 @@ Beyond file ACLs, two surfaces decide whether a confined command works at all: t
 - **No attempt to confine network egress or registry writes.** AppContainer's capability model covers those with
   `internetClientServer` and registry grants, and the design should stay open to adding them. This plan's scope is
   filesystem confinement for shell commands, because that is where the model's accidents are.
-- **No change to the Mac-side sandbox.** `darwin-appcontainer-sandbox` stays the reference for how a provider is
-  structured and is explicitly **not** a Windows implementation. The macOS sandbox is a different mechanism with
-  different rules; it is a prior-art pointer only.
+- **No change to the Mac-side sandbox.** The macOS provider is `LocalSandboxProvider`
+  (`packages/sandbox/sandbox-local/src/index.ts:271`), which probes `sandbox-exec` and wraps argv in a Seatbelt
+  profile; `packages/sandbox/sandbox-windows-acl/` is the Windows restricted-token rung. An earlier draft of this
+  document named a `darwin-appcontainer-sandbox` note that does not exist — AppContainer is a Windows mechanism, so
+  the name was wrong on its face. The Linux/Windows runner selection in `dsh-sandbox-local` is the structural
+  reference for a multi-runner provider; it is not a Windows implementation of this seam.
 - **No change to the transport, the wire, or the existing fs/subprocess providers.** Confinement lives at the
   `confine` seam. The wire stays unchanged because a confined process is still a locally-spawned process from the
   helper's point of view.
-- **No remote-control of the Mac, and no inbound remote desktop.** The note's `d2-rs` direction (a Rust Tauri client
-  on Windows being remotely controlled) is superseded: `d2` runs on the Mac against a Windows RDP server. If inbound
-  control of the Windows box is ever wanted, it is a separate plan.
+- **No remote-control of the Mac, and no inbound remote desktop.** An earlier draft described `d2` as a Mac-side
+  client driving a Windows RDP server, and `d2-rs` as its Rust rewrite, citing `/Users/rain/d2/README.md`,
+  `/Users/rain/d2/d2-rs/`, and `scripts/windows/rdp-check.ps1`. None of those paths exists on this machine, and
+  `packages/rdp/` and the `dsh-rdp-*` packages do not exist in this checkout. That row was never this repository's
+  work and is removed; if inbound control of the Windows box is ever wanted, it needs its own plan with real
+  artifacts.
 
-## The one security decision to confirm
+## The security decision, now recorded
 
-A session bound to a Windows endpoint still mounts the local `Bash` tool, the local file tools, local Git and local
-`dsh-shell`, because mounting a session surface and binding an endpoint are independent operations. So an agent with
-an endpoint session can write to the Mac, not just to the Windows box. The code comment at
-`packages/experimental/windows-endpoint/src/pwsh.ts:13-14` records that the author noticed this and chose not to
-fix it.
+A session bound to a Windows endpoint keeps its local `Bash` tool, local file tools, local Git, and local
+`dsh-shell`, because mounting a session surface and binding an endpoint are independent operations; an endpoint
+session can therefore write on the Mac as well as on the Windows box. This section asked for that to be decided
+rather than left as an accident of composition. It is now a stated decision in the design note, in the **accept**
+direction, at `.agents/notes/implemented/architecture/2026-12-09-windows-remote-execution-endpoint.md:23`: the Mac
+and the endpoint are one person's machines in one trust domain, the endpoint is a convenience path rather than a
+boundary, and the local tools are what let a remote session read its own repo. The note also states the consequence
+that mattered: any real boundary comes from the confinement design, not from dropping tools.
 
-Given the plan now closes the Windows side of that hole, leaving the Mac side open makes the fix asymmetric. Two
-coherent positions:
+The code comment this section cited (`packages/experimental/windows-endpoint/src/pwsh.ts:13-14`) does not exist; that
+file was never in the repository.
 
-- **Accept it.** The user runs the Mac and the endpoint in the same trust domain — they are the same person's
-  machines, and the endpoint is an convenience path, not a boundary. The local tools are what lets a remote session
-  still read its own repo. Keep it; document it.
-- **Close it.** A session bound to a remote endpoint runs `danger-full-access` only remotely, and the local file
-  tools should drop to the session's ordinary file policy while an endpoint is bound.
+## Corrections applied to the design note
 
-The note says nothing; the code says nothing; this is a product choice. I would accept it, because closing it breaks
-the workflow of driving a remote machine from a session rooted in the local repo — but it should be a stated decision
-in the note rather than an accident of composition. The audit could not tell whether the current behavior is intended,
-which is the thing to fix regardless of which way it goes.
+All four wording fixes this document asked for are in the current note, verified 2026-12-21 by grep:
 
-## What the note still gets wrong
+- **Not "mTLS with the pinned key."** The note now describes PSK over `node:tls` `pskCallback`
+  (`packages/experimental/windows-endpoint/src/transport.ts:239,316`): no `requestCert`, no client certificate, and
+  no TLS-level identity, so the channel gets confidentiality, not identity. mTLS stays an alternative considered, with
+  its trigger recorded (a second host, per-host audit, or rotation).
+- **ripgrep on `PATH`.** The note now records both forms: the helper prepends its ripgrep directory to the spawned
+  `PATH` (`packages/experimental/endpoint-helper/src/ripgrep.ts:37-46`), so a bare `rg` resolves, and an explicit
+  absolute `ripgrepPath` still overrides it.
+- **Not "the same composition."** The note states that the tools and their schemas are unchanged while the providers
+  are a sibling family, and that confinement is opt-in per executor entry rather than shared with the local shell.
+- **Confinement as an active risk, not an observation.** The note's Scope decisions call the plain entry "an active
+  risk," and the Remote command confinement section carries the measured launch path, grants, and environment rules.
 
-These are wording and mechanism corrections, not behavior changes, and they should be applied to the design note when
-it is rewritten:
+## What was built, in the order it was built
 
-- **"mTLS with the pinned key"** — the transport does pin a certificate key, but there is no mutual TLS: there is no
-  `requestCert`, no client certificate, and no TLS-level identity anywhere in the code. Authentication is the
-  PSK secret at the application handshake, and TLS gives the channel confidentiality, not identity. The wording makes
-  the design sound stronger than it is.
-- **ripgrep on `PATH`** — `endpoint-helper/src/index.ts` prepends the helper package's ripgrep directory to `PATH`
-  at startup for every spawned process, so a remote bare `rg` resolves to the packaged binary. The note only documents
-  the explicit-`ripgrepPath` form. Both work; the note is incomplete, not wrong.
-- **"the same composition"** — the remote `pwsh` tool is not a reuse of the local composition; it is a thin tool over the
-  subprocess seam, and the fs tools are the plain local provider classes pointed at the endpoint fs service.
-  Structurally it is composition, but the sentence suggests the local and remote shells have the same internals, which
-  they do not (see: no confine, no activity tracking on the remote side).
-- **"no sandbox primitive on the endpoint"** — this is accurate, but it is stated as an observation. It should be stated
-  as the active risk that it is, with the confinement plan above attached.
-
-## Plan, costs, and the order to do it in
-
-The first six items are independent and can be dispatched together. Items 7 onward are sequential; each gate is a real
-stop, and an earlier item's failure changes the shape of the later ones.
+Items 1-6 were dispatchable together once the primitive was proven; 7 and 8 depend on the provider existing, and each
+gate was a real stop. The estimates were ~7.5 person-days plus review at each gate.
 
 | # | Work | Est. | Gate after it |
 | --- | --- | --- | --- |
@@ -258,14 +299,39 @@ stop, and an earlier item's failure changes the shape of the later ones.
 | 8 | Tests for the new code paths | 0.5d | **Done 2026-12-18 — the per-item suites already pin the confinement provider, runner, profile lifecycle, endpoint wiring, shell seam, and presentation at 100% per-file coverage; `scripts/verify-windows-endpoint.spec.ts` adds the acceptance driver's CLI validation paths, which exit before any connection: help, required/duplicate/unknown flags, port and Windows-path checks, runner-command and scratch-root validation, and secret-file errors.** |
 | 9 | Rewrite the design note: what is delivered, the decision on local tools, the confinement design, and the corrections above | 0.5d | **Done 2026-12-15 — design note, Chinese counterpart, and endpoint subsystem page updated.** |
 
-~7.5 person-days of build, plus a day of review at each gate; item 1 was the one that decides whether the rest
-exists, and it passed. **Batch A** = item 1, alone, is complete. **Batch B** = items 2-6 can be dispatched together
-now that the primitive is proven, except that item 4 depends on item 3's provider existing and item 5 re-runs
-item 3's code through the driver.
-
-**The load-bearing risk was item 1**, specifically whether AppContainer grants survive the NFS mount. That framing
+**The load-bearing risk was item 1**, first framed as whether AppContainer grants survive the NFS mount. That framing
 was wrong twice over: the Windows workspace is local NTFS, so there was no mount for grants to survive, and the
-apparent launch failure was a probe's own struct layout, not the mechanism. The remaining real risk has moved to
-item 3: enumerating every implicit read a confined shell makes, since a container has no ambient read and a missing
-grant surfaces as an opaque launch failure rather than a denial. The account fallback stays available and is now a
-deployment choice rather than a contingency: a provider that reports "confined by account, not by profile".
+apparent launch failure was a probe's own struct layout, not the mechanism. The risk that actually mattered was the
+one item 3 turned up: a confined shell has no ambient read and no ambient traversal, and the ancestor chain above the
+workspace grants the container nothing on this host, so confinement works only for absolute paths inside the granted
+root. The account fallback stays available as a deployment choice: a provider that reports "confined by account, not
+by profile".
+
+## What is actually left
+
+Re-verified against the tree and the live host on 2026-12-21. The unit suites pass here: 92 tests across
+`appcontainer-runner`, `appcontainer-profile`, `appcontainer-sandbox`, `appcontainer-process`, and
+`endpoint-sandbox`.
+
+1. **The deployment does not use confinement yet.** The user's live `windows` preset mounts the plain
+   `@deepseek-ai/dsh-pwsh-endpoint` row, not `@deepseek-ai/dsh-pwsh-endpoint/sandbox`, so every remote command from
+   that preset runs with the connecting account's full file authority. Switching it needs the two extra services the
+   confining entry injects (`sandbox`, `sandboxPolicy`) plus `runnerCommand` and `scratchRoot`
+   (`packages/experimental/pwsh-endpoint/README.md#confining-remote-commands`). This is a configuration change, and it
+   is the whole point of items 1-9.
+2. **The 18/18 live acceptance cannot be re-run today.** No helper is deployed on the Windows box — `C:\dsh-endpoint`
+   does not exist, no `node.exe` serves the endpoint, and both `127.0.0.1:3082` and the preset's `3083` are closed.
+   The live evidence behind items 5 and 7 is dated 2026-12-17 and 2026-12-18, and `~/win` is the Mac's mount of
+   `C:\projects`, not the endpoint. Re-deploying per `docs/subsystems/windows-endpoint.md#deployment` and re-running
+   `pnpm run verify:windows-endpoint --runner-command '<node>;<bin.js>'` is the next real step.
+3. **Confined relative paths, `cmd /c`, and `PATH` lookup.** Shipped as a deployment-time ancestor grant that this
+   account cannot apply at the drive root. Options if it becomes required: a per-deployment elevated grant, or the
+   low-privilege-account fallback recorded in the note.
+4. **The confined PowerShell startup line reaches the model.** No code strips or annotates
+   `Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.`; the driver
+   tolerates it because it asserts on substrings. Decide whether to annotate it, and pin which stream carries it —
+   this document said stdout and the note says stderr, and the probe leaves no re-runnable artifact for that row.
+5. **Deferred, unchanged:** `cmd` as an executor, multi-host mTLS, reconnect and replay, a runtime stdin and terminal
+   primitive, boot-time or multi-account supervision, Host user-global instruction and skill roots for a remote
+   Session, and remote worktree creation. `packages/sandbox/sandbox-windows-acl/` remains the shipped write-restricted
+   token rung that this design must keep reconciling with.
