@@ -2,7 +2,8 @@
 
 Status: the confinement build described below is committed on `feat/windows-endpoint-sandbox-wiring` and not yet
 merged to `master`; this document is the audit record plus the open work. Every path, line, and number here was
-re-checked against the tree and the live Windows host on 2026-12-21.
+re-checked against the tree and the live Windows host on 2026-12-21. Of the open rows below, 1, 2, 3, and 4 are done
+and 5 is deferred by the user; the driver runs 20 scenarios against the deployed helper.
 
 ## What the audit found, and what this plan is for
 
@@ -37,9 +38,9 @@ holds is the note's boundary:
 | Wire ops | 17 `fs.*` ops; `subprocess.resolve-executable` and `subprocess.environment`; the three process primitives `spawn`, `read-stream`, `kill` | `packages/experimental/fs-endpoint/src/wire.ts:15-63`, `packages/experimental/subprocess-endpoint/src/wire.ts:15-18`, `packages/experimental/windows-endpoint/src/primitives.ts:24-30` |
 | Stream recovery | `fs.streamOpen` takes only a target and returns a stream id; `fs.streamNext` is a `{done, data}` pull loop. There is no offset/limit/totalLines on open and no reconnect replay: a settled channel is never reused and nothing it carried is replayed, and open streams are closed when the provider unloads | `packages/experimental/fs-endpoint/src/wire.ts:208-212,354`, `src/index.ts:113,259-262`, `packages/experimental/endpoint/src/index.ts:7-8,87-89` |
 | Termination | `kill` releases the kill-on-close Job and acknowledges; the exit frame follows when the process settles, and settling releases the Job too. The Job is created per process, so transport loss or `kill` ends the whole tree | `packages/experimental/windows-endpoint/src/helper.ts:341-344,354-358`, `packages/subprocess/win32-process/src/process.ts:353` |
-| Search | ripgrep resolves through the subprocess provider's execution world; `ripgrepPath` names it and the helper prepends its own ripgrep directory to the spawned `PATH`, so a bare `rg` works. No WSL branch and no `--pcre2` exist in the search code | `packages/fs/tool-fs-search/src/glob.ts:57`, `src/grep.ts:55`, `packages/experimental/endpoint-helper/src/ripgrep.ts:37-46` |
+| Search | ripgrep resolves through the subprocess provider's execution world; `ripgrepPath` names it. The helper's packaged ripgrep directory reaches a spawned shell only after the fix recorded below (2026-12-21): before it, `subprocessEnv` fed only the `resolve-executable` extension while `spawnProcess` merged raw `process.env`, so a bare `rg` in a remote shell resolved to whatever the machine account's `PATH` carried. No WSL branch and no `--pcre2` exist in the search code | `packages/fs/tool-fs-search/src/glob.ts:57`, `src/grep.ts:55`, `packages/experimental/endpoint-helper/src/ripgrep.ts:37-46`, `packages/experimental/windows-endpoint/src/helper.ts:75-82,279` |
 | Deployment composition | Shipped as documentation, not as a repo profile: the subsystem page gives the Windows-side and harness-host steps. The user's live Web profile mounts a `windows` preset whose isolated remote-world group runs 12 rows against `127.0.0.1:3083` | `docs/subsystems/windows-endpoint.md#deployment`, `packages/experimental/endpoint-helper/README.md:33` |
-| Driver | `scripts/verify-windows-endpoint.ts` runs 18 named scenarios (13 base plus 5 AppContainer rows that SKIP without `--runner-command`), `--json`, exit codes 0/1/2; CLI validation is pinned by a spec | `scripts/verify-windows-endpoint.ts:137-141,250-251`, `scripts/verify-windows-endpoint.spec.ts` |
+| Driver | `scripts/verify-windows-endpoint.ts` runs 20 named scenarios (14 base plus 6 AppContainer rows that SKIP without `--runner-command`), `--json`, exit codes 0/1/2; CLI validation is pinned by a spec | `scripts/verify-windows-endpoint.ts` `SCENARIO_NAMES`/`CONFINED_SCENARIO_NAMES`, `scripts/verify-windows-endpoint.spec.ts` |
 | SSH and NFS | Not part of this repo. `~/win` is the Mac's NFSv4 mount of `C:\projects`, served by the host's own `C:\projects\go-nfs` (`osnfs.exe`); the harness SSH packages are `packages/ssh/*` | host `C:\projects\go-nfs`, `packages/ssh/ssh/src/helper.ts` |
 
 The old "Remote desktop" row is removed. `/Users/rain/d2`, `d2-rs`, `scripts/windows/rdp-check.ps1`, and
@@ -274,9 +275,13 @@ All four wording fixes this document asked for are in the current note, verified
   (`packages/experimental/windows-endpoint/src/transport.ts:239,316`): no `requestCert`, no client certificate, and
   no TLS-level identity, so the channel gets confidentiality, not identity. mTLS stays an alternative considered, with
   its trigger recorded (a second host, per-host audit, or rotation).
-- **ripgrep on `PATH`.** The note now records both forms: the helper prepends its ripgrep directory to the spawned
-  `PATH` (`packages/experimental/endpoint-helper/src/ripgrep.ts:37-46`), so a bare `rg` resolves, and an explicit
-  absolute `ripgrepPath` still overrides it.
+- **ripgrep on `PATH`.** The helper prepends its ripgrep directory to the environment it serves to
+  `subprocess.resolve-executable` (`packages/experimental/endpoint-helper/src/ripgrep.ts:45`), and since the
+  2026-12-21 fix it passes that same environment as the base of every channel spawn
+  (`packages/experimental/windows-endpoint/src/helper.ts:75-82,172,279`, `packages/experimental/endpoint-helper/src/index.ts:117-121`),
+  so a bare `rg` resolves the packaged binary in a remote shell too. An explicit absolute `ripgrepPath` still
+  overrides both. The wording that claimed the spawned `PATH` was already patched predated the fix; before it, a
+  remote shell inherited the helper's unpatched `process.env` and resolved a different binary than the seam did.
 - **Not "the same composition."** The note states that the tools and their schemas are unchanged while the providers
   are a sibling family, and that confinement is opt-in per executor entry rather than shared with the local shell.
 - **Confinement as an active risk, not an observation.** The note's Scope decisions call the plain entry "an active
@@ -322,15 +327,19 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
    `127.0.0.1:3082` with its secret instead of the stale `3083` entry. The host restarted through `dsh_reload` and
    the composed config carries the new rows; a live endpoint probe ensured and released a profile with the configured
    secret. Evidence: `build/live-evidence/windows-endpoint-helper/20261221-123007-live-preset-confinement-result.txt`.
-2. **The 18/18 live acceptance re-runs.** Done 2026-12-21 — `C:\dsh-endpoint` now holds `package.json`,
+2. **The live acceptance re-runs.** Done 2026-12-21 — `C:\dsh-endpoint` now holds `package.json`,
    `lib\bin.js` (byte-identical to the repo artifact
    `packages/experimental/endpoint-helper/lib/bin.js`, sha256 `e204ea5f3a84f182`, 659,388 bytes, rebuilt 2026-12-21
    with the workspace-grant cache and redeployed after the 10:56 acceptance run), the helper-created secret, and
    npm-installed `koffi` 3.1.1 and `@vscode/ripgrep` 1.18.0. The helper is supervised by the scheduled task, `node
    lib\bin.js --port 3082` listens on the host's loopback, the Mac reaches it at `127.0.0.1:3082`, and the driver
-   finished 18/18 with exit code 0 both before and after the cache rebuild.
-   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt` and
-   `build/live-evidence/windows-endpoint-helper/20261221-134015-cache-rebuild-acceptance-result.txt`. The deployment
+   finished 18/18 with exit code 0 both before and after the cache rebuild. Task Scheduler restarts the helper on its
+   five-minute repetition after each new bundle copy. Item 3's spawned-environment fix replaced that file the same
+   afternoon with sha256 `284508a3da1702b9` (659,542 bytes), which passes 20/20 at a drive-child workspace and 19/19
+   with one SKIP at a nested workspace.
+   Evidence: `build/live-evidence/windows-endpoint-helper/20261221-105645-redeploy-live-result.txt`,
+   `build/live-evidence/windows-endpoint-helper/20261221-134015-cache-rebuild-acceptance-result.txt`, and
+   `build/live-evidence/windows-endpoint-helper/20261221-152000-helper-path-and-confined-rg-result.txt`. The deployment
    section records the two precisions learned here:
    - The forward cannot be an `ssh -L` over the port-2225 simple-ssh server: that server rejects `direct-tcpip` with
      `unknown channel type`, and the TLS handshake resets. A second `tunnelx-client.exe -conf` config
@@ -351,13 +360,27 @@ Re-verified against the tree and the live host on 2026-12-21. The unit suites pa
    repetition after logon; profile teardown still holds: after the acceptance run the HKCU AppContainer Mappings key
    had 157 entries and no `dsh-ac-*` name. Address parity is fixed: the preset and the directory-picker endpoint now
    name `127.0.0.1:3082` with the deployed helper's secret. Item 1 is done as a live configuration change.
-3. **Confined relative paths, `cmd /c`, and `PATH` lookup (measured and narrowed 2026-12-21).** The live preset's
-   workspace `C:\projects` is a direct child of the drive root; with the runner's workspace grant, confined PowerShell
-   starts there and relative paths and `cmd /c` work without a drive-root ACE. A nested workspace below an ungranted
-   intermediate ancestor still fails relative paths; grants on those ancestors restore it. PATH lookup needs a
-   container-readable directory per executable: `C:\Windows` tools resolve, `C:\dsh-endpoint` does not. The runner now
+3. **Confined relative paths, `cmd /c`, and `PATH` lookup (done 2026-12-21).** The live preset's workspace
+   `C:\projects` is a direct child of the drive root; with the runner's workspace grant, confined PowerShell starts
+   there and relative paths and `cmd /c` work without a drive-root ACE. A nested workspace below an ungranted
+   intermediate ancestor resolves its location to `C:\`; one folder-only container grant per ungranted ancestor
+   restores it, measured with `icacls <ancestor> /grant *S-1-15-2-1:(RX)` on `C:\projects` (ALL APPLICATION
+   PACKAGES, so every profile shares it and no per-session grant or cleanup is needed). A file created inside the
+   granted workspace inherits nothing usable for execution: a confined child's copy of `rg.exe` there was invisible
+   to PATH lookup, so executable directories need their own grant, and the clause matters — a folder-only `(RX)` on
+   `C:\dsh-endpoint\node_modules\@vscode\ripgrep-win32-x64\bin` let `Get-Command rg` resolve the file while starting
+   it failed with `Access is denied`, and `(OI)(RX)`, which puts read-and-execute on the file, made a confined shell
+   run it (61 ms). Bare `rg` also needed the helper's own fix: `subprocessEnv` reached only the resolve extension,
+   so a shell child inherited the unpatched `PATH` and resolved the machine account's winget ripgrep instead of the
+   packaged one; `EndpointHelperOptions.env` now carries the patched environment to every spawn. The runner
    remembers a verified workspace grant in the profile scratch and skips the propagating `icacls` grant while the
-   read-back still shows the SID; the first grant on `C:\projects` still takes minutes. Evidence:
+   read-back still shows the SID; the first grant on `C:\projects` still takes minutes, and a folder-only grant there
+   costs the same as a propagating one (199 s vs 213 s), which is why ancestor and executable grants stay
+   deployment-time. `pnpm run verify:windows-endpoint` proves both ends live: `shell-path-ripgrep` requires a remote
+   shell's `rg` to equal the seam's packaged answer, and `confine-path-rg` runs `rg` through PATH inside the
+   container, reporting SKIP with the ancestor step when the workspace sits below an ungranted ancestor. Evidence:
+   `build/live-evidence/windows-endpoint-helper/20261221-152000-helper-path-and-confined-rg-result.txt` (20/20 at the
+   drive-child workspace, 19/19 with the nested SKIP) and
    `build/live-evidence/windows-endpoint-helper/20261221-132823-relative-path-and-grant-cache-result.txt`.
 4. **The confined PowerShell startup line reaches the model (done 2026-12-21).** The line
    `Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.` is on stderr
