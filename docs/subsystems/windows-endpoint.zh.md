@@ -28,7 +28,7 @@ request、response 与 exit 的帧体是 JSON；stream 帧体是 6 字节输出�
 
 ## 把端点限定到指定工作空间
 
-同时运行本地会话的部署把端点 provider 挂在 Agent preset 里，而不是组合的根上。一个 group 行给其中的行隔离 `endpoint`、`fs`、`shell` 与 `subprocess` 服务，于是该组内的工具在 Windows 机器上运行，其他 preset 下的会话继续使用宿主 provider。[`dsh-api-session-controller`](../../packages/api/session-controller/README.zh.md) 再用 `presetByWorkspace` 为在指定目录创建的会话选择该 preset。
+同时运行本地会话的部署把端点 provider 挂在 Agent preset 里，而不是组合的根上。一个 group 行，即 remote-world group（RWG），给其中的行隔离 `endpoint`、`fs`、`shell` 与 `subprocess` 服务，于是该组内的工具在 Windows 机器上运行，其他 preset 下的会话继续使用宿主 provider。[`dsh-api-session-controller`](../../packages/api/session-controller/README.zh.md) 再用 `presetByWorkspace` 为在指定目录创建的会话选择该 preset。
 
 ```yaml
 - id: session-controller

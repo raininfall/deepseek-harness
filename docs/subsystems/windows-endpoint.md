@@ -28,7 +28,7 @@ Extensions carry other request families beside the process primitives. [`dsh-fs-
 
 ## Scoping the endpoint to selected workspaces
 
-A deployment that also runs local sessions mounts the endpoint providers inside an Agent preset rather than at the composition root. One group row isolates the `endpoint`, `fs`, `shell`, and `subprocess` services for the rows inside it, so the tools in that group run on the Windows machine while every session under another preset keeps the host providers. [`dsh-api-session-controller`](../../packages/api/session-controller/README.md) then selects that preset for sessions created in the configured directories.
+A deployment that also runs local sessions mounts the endpoint providers inside an Agent preset rather than at the composition root. One group row, the remote-world group (RWG), isolates the `endpoint`, `fs`, `shell`, and `subprocess` services for the rows inside it, so the tools in that group run on the Windows machine while every session under another preset keeps the host providers. [`dsh-api-session-controller`](../../packages/api/session-controller/README.md) then selects that preset for sessions created in the configured directories.
 
 ```yaml
 - id: session-controller
