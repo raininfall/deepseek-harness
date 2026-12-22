@@ -206,6 +206,8 @@ helper 已经把这个目录放进它启动的每个 shell（包括受约束的 
 
 `--bind` 默认为 `127.0.0.1`。从宿主机通过 SSH 隧道或端口转发访问 helper，并让宿主机配置指向转发后的地址；预共享密钥是唯一的认证手段、没有前向保密，不应通过绑定网络接口把它发布出去。
 
+设置 `--reverse-ssh-host` 与 `--reverse-ssh-remote-port` 后，helper 可以自行建立该转发：[`dsh-endpoint-helper`](../../packages/experimental/endpoint-helper/README.zh.md) 启动一个带反向端口转发的受监督 OpenSSH 客户端，要求非交互认证与已知主机密钥，并在进程退出后重启。宿主机端点配置仍指向 SSH 服务器上的转发地址；[端点 helper README](../../packages/experimental/endpoint-helper/README.zh.md)列出隧道选项。
+
 使用 `ssh -L` 的转发需要服务器支持 `direct-tcpip`；验收部署的 2225 端口 simple-ssh 服务器会以 `unknown channel type` 拒绝，随后 TLS 握手重置。该部署改用第二个 tunnel client 转发端点：`tunnelx-client.exe -conf C:\dsh-endpoint\client-accept-3082.yml` 定义从远端 3082 到 helper `127.0.0.1:3082` 的隧道 `endpoint-accept`，同时不改动 `C:\projects\client.yml` 及其 ssh/NFS 隧道。转发用的监听端口由宿主机上的 tunnel 服务器持有，因此在该 client 注册之前端口显示为关闭。
 
 ### 验收

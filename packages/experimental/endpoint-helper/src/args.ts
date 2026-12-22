@@ -8,6 +8,12 @@
  * @module @deepseek-ai/dsh-endpoint-helper/args
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import {
+  DEFAULT_REVERSE_SSH_PROGRAM,
+  DEFAULT_REVERSE_SSH_REMOTE_BIND,
+  DEFAULT_REVERSE_SSH_RETRY_MS,
+  type ReverseSshTunnelOptions,
+} from './reverse-ssh.ts'
 import { defaultSecretPath } from './secret.ts'
 import { DEFAULT_SERVICE_TASK_NAME, taskNameProblem } from './service.ts'
 
@@ -20,6 +26,9 @@ export const DEFAULT_HELPER_BIND = '127.0.0.1'
 /** Largest TCP port a listener can bind. */
 const MAX_TCP_PORT = 65535
 
+/** Largest delay Node's timer accepts without overflow. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 /** Failure classes command-line parsing reports. */
 export type HelperArgumentErrorCode =
   | 'UNEXPECTED_ARGUMENT'
@@ -27,6 +36,9 @@ export type HelperArgumentErrorCode =
   | 'MISSING_VALUE'
   | 'EMPTY_VALUE'
   | 'INVALID_PORT'
+  | 'INVALID_RETRY_DELAY'
+  | 'INVALID_REVERSE_SSH_HOST'
+  | 'INCOMPLETE_REVERSE_SSH'
   | 'UNEXPECTED_VALUE'
   | 'CONFLICTING_OPTIONS'
   | 'INVALID_TASK_NAME'
@@ -51,6 +63,8 @@ export interface HelperArguments {
   readonly serviceAction: HelperServiceAction | undefined
   /** Scheduled-task name the service actions create or delete. */
   readonly serviceTaskName: string
+  /** Reverse SSH tunnel settings; undefined starts no tunnel. */
+  readonly reverseSsh: ReverseSshTunnelOptions | undefined
   /** Print the usage text and exit. */
   readonly help: boolean
 }
@@ -73,6 +87,15 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
   let serviceAction: HelperServiceAction | undefined
   let serviceTaskName = DEFAULT_SERVICE_TASK_NAME
   let serviceTaskNameGiven = false
+  let reverseSshHost: string | undefined
+  let reverseSshPort: number | undefined
+  let reverseSshUser: string | undefined
+  let reverseSshIdentityFile: string | undefined
+  let reverseSshProgram = DEFAULT_REVERSE_SSH_PROGRAM
+  let reverseSshRemoteBind = DEFAULT_REVERSE_SSH_REMOTE_BIND
+  let reverseSshRemotePort: number | undefined
+  let reverseSshRetryMs = DEFAULT_REVERSE_SSH_RETRY_MS
+  let reverseSshOptionSeen: string | undefined
   let help = false
 
   const selectAction = (action: HelperServiceAction, option: string): void => {
@@ -123,7 +146,7 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
 
     switch (option) {
       case '--port':
-        port = parsePort(value())
+        port = parsePort(value(), option)
         break
       case '--bind':
         bind = value()
@@ -147,6 +170,46 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
         serviceTaskName = value()
         serviceTaskNameGiven = true
         break
+      case '--reverse-ssh-host': {
+        const host = value()
+        if (host.startsWith('-') || /\s/u.test(host)) {
+          throw new HelperArgumentError(
+            `--reverse-ssh-host must not start with "-" or contain whitespace, received ${JSON.stringify(host)}`,
+            'INVALID_REVERSE_SSH_HOST',
+          )
+        }
+        reverseSshHost = host
+        reverseSshOptionSeen = option
+        break
+      }
+      case '--reverse-ssh-port':
+        reverseSshPort = parsePort(value(), option)
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-user':
+        reverseSshUser = value()
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-identity-file':
+        reverseSshIdentityFile = value()
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-program':
+        reverseSshProgram = value()
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-remote-bind':
+        reverseSshRemoteBind = value()
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-remote-port':
+        reverseSshRemotePort = parsePort(value(), option)
+        reverseSshOptionSeen = option
+        break
+      case '--reverse-ssh-retry-ms':
+        reverseSshRetryMs = parseRetryDelay(value())
+        reverseSshOptionSeen = option
+        break
       case '--help':
         noValue()
         help = true
@@ -162,6 +225,18 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
       'CONFLICTING_OPTIONS',
     )
   }
+  if (reverseSshHost === undefined && reverseSshOptionSeen !== undefined) {
+    throw new HelperArgumentError(
+      `${reverseSshOptionSeen} requires --reverse-ssh-host`,
+      'INCOMPLETE_REVERSE_SSH',
+    )
+  }
+  if (reverseSshHost !== undefined && reverseSshRemotePort === undefined) {
+    throw new HelperArgumentError(
+      '--reverse-ssh-host requires --reverse-ssh-remote-port',
+      'INCOMPLETE_REVERSE_SSH',
+    )
+  }
   if (serviceAction !== undefined) {
     if (showSecret) {
       throw new HelperArgumentError(
@@ -173,24 +248,61 @@ export function parseHelperArgs(argv: readonly string[]): HelperArguments {
     if (problem !== undefined) throw new HelperArgumentError(problem, 'INVALID_TASK_NAME')
   }
 
-  return { port, bind, secretFile, showSecret, serviceAction, serviceTaskName, help }
+  const reverseSsh: ReverseSshTunnelOptions | undefined =
+    reverseSshHost === undefined || reverseSshRemotePort === undefined
+      ? undefined
+      : {
+        program: reverseSshProgram,
+        host: reverseSshHost,
+        ...(reverseSshPort === undefined ? {} : { port: reverseSshPort }),
+        ...(reverseSshUser === undefined ? {} : { user: reverseSshUser }),
+        ...(reverseSshIdentityFile === undefined ? {} : { identityFile: reverseSshIdentityFile }),
+        remoteBind: reverseSshRemoteBind,
+        remotePort: reverseSshRemotePort,
+        retryDelayMs: reverseSshRetryMs,
+      }
+  return { port, bind, secretFile, showSecret, serviceAction, serviceTaskName, reverseSsh, help }
 }
 
 /**
  * Read one TCP port option value.
  * @param value - option text as written.
+ * @param option - option name to report.
  * @returns the port number.
  * @throws HelperArgumentError when the text is not a decimal integer between 1 and 65535.
  */
-function parsePort(value: string): number {
+function parsePort(value: string, option: string): number {
   if (!/^[0-9]+$/.test(value)) {
-    throw new HelperArgumentError(`--port must be an integer from 1 to 65535, received ${JSON.stringify(value)}`, 'INVALID_PORT')
+    throw new HelperArgumentError(`${option} must be an integer from 1 to 65535, received ${JSON.stringify(value)}`, 'INVALID_PORT')
   }
   const port = Number(value)
   if (port < 1 || port > MAX_TCP_PORT) {
-    throw new HelperArgumentError(`--port must be an integer from 1 to 65535, received ${JSON.stringify(value)}`, 'INVALID_PORT')
+    throw new HelperArgumentError(`${option} must be an integer from 1 to 65535, received ${JSON.stringify(value)}`, 'INVALID_PORT')
   }
   return port
+}
+
+/**
+ * Read one retry-delay option value.
+ * @param value - option text as written.
+ * @returns the delay in milliseconds.
+ * @throws HelperArgumentError when the text is not a decimal integer from 1 through Node's timer limit.
+ */
+function parseRetryDelay(value: string): number {
+  if (!/^[0-9]+$/.test(value)) {
+    throw new HelperArgumentError(
+      `--reverse-ssh-retry-ms must be an integer from 1 to ${String(MAX_TIMER_DELAY_MS)}, received ${JSON.stringify(value)}`,
+      'INVALID_RETRY_DELAY',
+    )
+  }
+  const delay = Number(value)
+  if (delay < 1 || delay > MAX_TIMER_DELAY_MS) {
+    throw new HelperArgumentError(
+      `--reverse-ssh-retry-ms must be an integer from 1 to ${String(MAX_TIMER_DELAY_MS)}, received ${JSON.stringify(value)}`,
+      'INVALID_RETRY_DELAY',
+    )
+  }
+  return delay
 }
 
 /**
@@ -201,7 +313,8 @@ export function helperUsage(): string {
   return `dsh-endpoint-helper — serve the Windows execution endpoint for one Harness host
 
 Usage:
-  dsh-endpoint-helper [--port <n>] [--bind <addr>] [--secret-file <path>] [--show-secret] [--help]
+  dsh-endpoint-helper [--port <n>] [--bind <addr>] [--secret-file <path>] [--show-secret]
+                      [reverse SSH options] [--help]
   dsh-endpoint-helper --install-service [--service-task-name <name>] [listener options]
   dsh-endpoint-helper --uninstall-service [--service-task-name <name>]
 
@@ -210,6 +323,22 @@ Options:
   --bind <addr>         Interface to bind; defaults to 127.0.0.1, so the helper stays off the network
   --secret-file <path>  Secret file to read or create; defaults to <dsh home>/endpoint/secret
   --show-secret         Print the secret and exit without listening
+  --reverse-ssh-host <host>
+                        SSH server host or alias; setting it enables a reverse SSH tunnel
+  --reverse-ssh-port <n>
+                        SSH server port; defaults to the OpenSSH configuration
+  --reverse-ssh-user <user>
+                        SSH user; defaults to the OpenSSH configuration
+  --reverse-ssh-identity-file <path>
+                        Private key file; defaults to the OpenSSH configuration
+  --reverse-ssh-program <path>
+                        OpenSSH client executable; defaults to ssh
+  --reverse-ssh-remote-bind <addr>
+                        Bind address of the forwarded port; defaults to 127.0.0.1
+  --reverse-ssh-remote-port <n>
+                        Port opened on the SSH server; required with --reverse-ssh-host
+  --reverse-ssh-retry-ms <n>
+                        Restart delay after a tunnel process exits; defaults to 5000
   --install-service     Register a scheduled task that starts this helper every five minutes, then
                         exit without listening
   --uninstall-service   Delete that scheduled task and exit without listening

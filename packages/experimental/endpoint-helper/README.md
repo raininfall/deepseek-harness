@@ -43,6 +43,14 @@ No `cordis.yml` row names this package. It is a process, not a plugin, so no pro
 | `--install-service` | off | Register the scheduled task that supervises this helper, then exit |
 | `--uninstall-service` | off | Delete that scheduled task, then exit |
 | `--service-task-name <name>` | `dsh-endpoint-helper` | Task name the two service options create or delete |
+| `--reverse-ssh-host <host>` | off | SSH server host or alias; setting it enables the helper's reverse SSH tunnel |
+| `--reverse-ssh-port <n>` | OpenSSH configuration | SSH server port |
+| `--reverse-ssh-user <user>` | OpenSSH configuration | SSH user |
+| `--reverse-ssh-identity-file <path>` | OpenSSH configuration | Private key file |
+| `--reverse-ssh-program <path>` | `ssh` | OpenSSH client executable |
+| `--reverse-ssh-remote-bind <addr>` | `127.0.0.1` | Bind address of the forwarded port on the SSH server |
+| `--reverse-ssh-remote-port <n>` | required with `--reverse-ssh-host` | Port opened on the SSH server |
+| `--reverse-ssh-retry-ms <n>` | `5000` | Delay before restarting a tunnel process that exited |
 | `--appcontainer-runner ...` | off | Private first-argument mode the host AppContainer provider uses for one confined command; operator use is not supported |
 | `--help` | — | Print the usage text and exit 0 |
 
@@ -59,7 +67,7 @@ A successful start prints three kinds of line in order: `secret file: <path>`, `
 <a id="service-supervision"></a>
 ### Service supervision
 
-`--install-service` registers a scheduled task instead of listening. The task runs the same Node executable from the helper's own directory with `--port`, `--bind`, and an absolute `--secret-file`, so a supervised start reproduces the settings this command was given. It runs as the installing account through an interactive token: it holds no stored credentials, registers without elevation, starts only in that account's session, and stops when the account logs off or a hard terminate ends it.
+`--install-service` registers a scheduled task instead of listening. The task runs the same Node executable from the helper's own directory with `--port`, `--bind`, an absolute `--secret-file`, and any reverse SSH tunnel options, so a supervised start reproduces the settings this command was given. It runs as the installing account through an interactive token: it holds no stored credentials, registers without elevation, starts only in that account's session, and stops when the account logs off or a hard terminate ends it.
 
 The trigger repeats every five minutes and ignores a start while a helper is still running, so a helper that exited comes back at the next repetition, at most five minutes later, and two helpers never share the port. The task has no execution time limit, does not stop on battery power, and sets `StartWhenAvailable`. Repetition is the whole recovery mechanism: Task Scheduler's restart-on-failure policy did not retry a killed or non-zero-exit action on the acceptance host, so the task carries none. The acceptance run measured the first scheduled start after registration and the repetition that started a killed helper again five minutes later; a logoff, a logon, and a power cycle were not exercised.
 
@@ -133,6 +141,14 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 
 Point the host configuration's `host` and `port` at the forwarded socket (`127.0.0.1:3082` above). Binding a LAN address publishes a static symmetric key to that network, so do not do it to avoid a tunnel.
 
+Alternatively, the helper can open the tunnel itself with `--reverse-ssh-host` and `--reverse-ssh-remote-port`. It runs the configured OpenSSH client with `-N -T` and `-R <remote-bind>:<remote-port>:<helper-bind>:<helper-port>`, taking authentication, user, port, and known hosts from the Windows account's OpenSSH configuration unless the tunnel options override them. The helper requires `BatchMode=yes`, `ExitOnForwardFailure=yes`, and `StrictHostKeyChecking=yes`, so the host key must already be in the client's known-hosts file and authentication must not prompt. It logs tunnel diagnostics, restarts the client after `--reverse-ssh-retry-ms` when it exits, and stops the client with the helper.
+
+```text
+dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret --reverse-ssh-host mac.local --reverse-ssh-remote-port 3082
+```
+
+Point the host configuration at `--reverse-ssh-remote-bind` and `--reverse-ssh-remote-port` (`127.0.0.1:3082` with the defaults above). The helper keeps serving its TLS-PSK listener inside the SSH tunnel; the tunnel changes only how the host reaches that listener.
+
 ### Verification
 
 `scripts/verify-windows-endpoint.ts` is the endpoint acceptance driver. Run it from the repository checkout against a started helper; it exercises the process primitives, the filesystem and subprocess families, and the AppContainer profile operations over a real authenticated channel. The [Windows execution endpoint subsystem](../../../docs/subsystems/windows-endpoint.md#deployment) states the complete deployment sequence and the acceptance criteria this package serves.
@@ -163,6 +179,7 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 | [`src/secret.ts`](src/secret.ts) | Default path, first-run generation, validation, ACL restriction |
 | [`src/ripgrep.ts`](src/ripgrep.ts) | Packaged ripgrep lookup and the `PATH` entry spawned processes inherit |
 | [`src/args.ts`](src/args.ts) | Command-line parsing, the typed usage error, and the help text |
+| [`src/reverse-ssh.ts`](src/reverse-ssh.ts) | Reverse SSH argument construction, process logging, restart, and close |
 | [`src/bin.ts`](src/bin.ts) | The executable entry: output lines, signal shutdown, exit codes |
 | [`src/service.ts`](src/service.ts) | Scheduled-task XML, `schtasks` registration and deletion |
 | `tests/` | Argument parsing, secret creation and reuse, simulated Windows ACLs, task registration through a stand-in `schtasks`, and a real ephemeral-port channel round trip |
@@ -191,7 +208,7 @@ Point the host configuration's `host` and `port` at the forwarded socket (`127.0
 - **The Windows ACL is not portable** — copying the secret file to another account or machine does not carry the restriction. Run the helper once on the destination or apply `icacls` again.
 - **Koffi is installed by hand** — the bundle starts without it, but the first `spawn` needs `node_modules/koffi` beside `lib/bin.js`; nothing in the helper installs or repairs it.
 - **Ripgrep is installed by hand** — the helper only adds an npm-installed `@vscode/ripgrep` to the child `PATH`; without it remote searches must name `ripgrepPath` explicitly.
-- **Loopback needs a tunnel** — the default bind has no certificate path, so reaching the helper from another machine requires SSH port forwarding or an equivalent tunnel. There is no relay, discovery, or TLS fallback.
+- **Loopback needs a tunnel** — the default bind has no certificate path, so reaching the helper from another machine requires host-side SSH port forwarding, the helper's reverse SSH tunnel, or an equivalent tunnel. There is no relay, discovery, or TLS fallback.
 - **Supervision needs a logged-on account** — the registered task runs through an interactive token, so it starts only while the installing account is logged on and stops when that account logs off. There is no boot-time start and no start for another account, and the first start after a logon is not measured. A deployment that needs a helper before anyone logs on runs its own supervisor around `lib/bin.js`.
 - **No configuration files or environment overrides** — every setting arrives as a command-line option, and `--secret-file` is used verbatim, so a shell-computed path must already be expanded.
 

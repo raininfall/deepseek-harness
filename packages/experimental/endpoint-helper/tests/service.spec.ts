@@ -153,6 +153,68 @@ describe('endpoint helper supervision', () => {
     expect(task.command).toBe(process.execPath)
   })
 
+  it('repeats the reverse SSH tunnel settings in the supervised start', () => {
+    const withOptionals = serviceTaskFromEndpoint(
+      {
+        port: 4000,
+        bind: '127.0.0.2',
+        secretFile: '/opt/dsh-endpoint/secret',
+        reverseSsh: {
+          program: 'C:\\OpenSSH\\ssh.exe',
+          host: 'mac.local',
+          port: 2222,
+          user: 'rain',
+          identityFile: 'C:\\keys\\id_ed25519',
+          remoteBind: '127.0.0.2',
+          remotePort: 3082,
+          retryDelayMs: 2500,
+        },
+      },
+      { taskName: 'harness-endpoint', binPath: '/opt/dsh-endpoint/bin.js', now: new Date(2026, 11, 13, 17, 34, 30) },
+    )
+    expect(withOptionals.args).toEqual([
+      '/opt/dsh-endpoint/bin.js',
+      '--port', '4000',
+      '--bind', '127.0.0.2',
+      '--secret-file', '/opt/dsh-endpoint/secret',
+      '--reverse-ssh-program', 'C:\\OpenSSH\\ssh.exe',
+      '--reverse-ssh-host', 'mac.local',
+      '--reverse-ssh-port', '2222',
+      '--reverse-ssh-user', 'rain',
+      '--reverse-ssh-identity-file', 'C:\\keys\\id_ed25519',
+      '--reverse-ssh-remote-bind', '127.0.0.2',
+      '--reverse-ssh-remote-port', '3082',
+      '--reverse-ssh-retry-ms', '2500',
+    ])
+
+    const minimal = serviceTaskFromEndpoint(
+      {
+        port: 3082,
+        bind: '127.0.0.1',
+        secretFile: '/opt/dsh-endpoint/secret',
+        reverseSsh: {
+          program: 'ssh',
+          host: 'mac.local',
+          remoteBind: '127.0.0.1',
+          remotePort: 3082,
+          retryDelayMs: 5000,
+        },
+      },
+      { taskName: 'harness-endpoint', binPath: '/opt/dsh-endpoint/bin.js', now: new Date(2026, 11, 13, 17, 34, 30) },
+    )
+    expect(minimal.args).toEqual([
+      '/opt/dsh-endpoint/bin.js',
+      '--port', '3082',
+      '--bind', '127.0.0.1',
+      '--secret-file', '/opt/dsh-endpoint/secret',
+      '--reverse-ssh-program', 'ssh',
+      '--reverse-ssh-host', 'mac.local',
+      '--reverse-ssh-remote-bind', '127.0.0.1',
+      '--reverse-ssh-remote-port', '3082',
+      '--reverse-ssh-retry-ms', '5000',
+    ])
+  })
+
   it('renders a repeating task for one interactive-token account without a restart policy', () => {
     const xml = renderServiceTaskXml(TASK)
 

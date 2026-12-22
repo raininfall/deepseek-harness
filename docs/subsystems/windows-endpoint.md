@@ -206,6 +206,8 @@ The helper already puts that directory on the `PATH` of every shell it starts, i
 
 `--bind` defaults to `127.0.0.1`. Reach the helper from the harness host through an SSH tunnel or port forward and keep the host configuration on the forwarded address; the pre-shared key is the only authentication, has no forward secrecy, and should not be published by binding a network interface.
 
+The helper can create that forward itself when `--reverse-ssh-host` and `--reverse-ssh-remote-port` are set: [`dsh-endpoint-helper`](../../packages/experimental/endpoint-helper/README.md) starts a supervised OpenSSH client with a reverse port forward, requires non-interactive authentication and a known host key, and restarts the process when it exits. The host endpoint configuration still points at the forwarded address on the SSH server; the [endpoint helper README](../../packages/experimental/endpoint-helper/README.md) lists the tunnel options.
+
 A forward that uses `ssh -L` needs a server that carries `direct-tcpip`; the acceptance deployment's port-2225 simple-ssh server rejects it with `unknown channel type`, and the TLS handshake resets. That deployment forwards the endpoint through a second tunnel client instead: `tunnelx-client.exe -conf C:\dsh-endpoint\client-accept-3082.yml` defines tunnel `endpoint-accept` from remote 3082 to the helper's `127.0.0.1:3082` and leaves `C:\projects\client.yml` and its ssh/NFS tunnels untouched. The harness host's tunnel server owns the forwarded listener, so the port reads closed until that client registers.
 
 ### Acceptance

@@ -11,13 +11,39 @@ import {
   type JobHandle,
 } from '@deepseek-ai/dsh-windows-endpoint'
 import { startEndpointHelper, type RunningEndpointHelper } from '../src/index.ts'
+import type { ReverseSshTunnelContext, ReverseSshTunnelOptions } from '../src/reverse-ssh.ts'
 
 /** What the mocked ripgrep discovery reports for the next helper start. */
 const packagedRipgrep = vi.hoisted(() => ({ directory: undefined as string | undefined }))
 
+/** One reverse SSH tunnel the helper asked the module to start. */
+interface ReverseSshStart {
+  readonly options: ReverseSshTunnelOptions
+  readonly context: ReverseSshTunnelContext
+  closeCalls: number
+}
+
+const reverseSshStarts = vi.hoisted(() => [] as ReverseSshStart[])
+
 vi.mock('../src/ripgrep.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/ripgrep.ts')>()
   return { ...actual, resolveRipgrepDirectory: () => packagedRipgrep.directory }
+})
+
+vi.mock('../src/reverse-ssh.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/reverse-ssh.ts')>()
+  return {
+    ...actual,
+    startReverseSshTunnel: (options: ReverseSshTunnelOptions, context: ReverseSshTunnelContext) => {
+      const state: ReverseSshStart = { options, context, closeCalls: 0 }
+      reverseSshStarts.push(state)
+      return {
+        close: async (): Promise<void> => {
+          state.closeCalls += 1
+        },
+      }
+    },
+  }
 })
 
 const SECRET = 'ab'.repeat(32)
@@ -28,6 +54,7 @@ const openChannels: EndpointChannel[] = []
 
 afterEach(async () => {
   packagedRipgrep.directory = undefined
+  reverseSshStarts.splice(0)
   for (const channel of openChannels.splice(0)) channel.destroy()
   for (const helper of openHelpers.splice(0)) await helper.close()
 })
@@ -112,6 +139,54 @@ describe('deployable endpoint helper', () => {
     const logs = recorder()
     await connectHelper(logs)
     expect(logs.lines[0]).toBe('ripgrep: /opt/rg/bin')
+  })
+
+  it('starts a configured reverse SSH tunnel and closes it with the helper', async () => {
+    const reverseSsh: ReverseSshTunnelOptions = {
+      program: 'ssh',
+      host: 'mac.local',
+      port: 2222,
+      user: 'rain',
+      identityFile: 'C:\\keys\\id_ed25519',
+      remoteBind: '127.0.0.1',
+      remotePort: 3082,
+      retryDelayMs: 1000,
+    }
+    const helper = await startEndpointHelper({
+      secret: SECRET,
+      port: 0,
+      bind: '127.0.0.1',
+      reverseSsh,
+      internals: fakeInternals(),
+    })
+    openHelpers.push(helper)
+
+    expect(reverseSshStarts).toHaveLength(1)
+    expect(reverseSshStarts[0]?.options).toEqual(reverseSsh)
+    expect(reverseSshStarts[0]?.context).toMatchObject({ localHost: '127.0.0.1', localPort: helper.port })
+
+    await helper.close()
+    expect(reverseSshStarts[0]?.closeCalls).toBe(1)
+  })
+
+  it('points a wildcard listener tunnel at loopback', async () => {
+    const helper = await startEndpointHelper({
+      secret: SECRET,
+      port: 0,
+      bind: '0.0.0.0',
+      reverseSsh: {
+        program: 'ssh',
+        host: 'mac.local',
+        remoteBind: '127.0.0.1',
+        remotePort: 3082,
+        retryDelayMs: 1000,
+      },
+      internals: fakeInternals(),
+    })
+    openHelpers.push(helper)
+
+    expect(reverseSshStarts[0]?.context.localHost).toBe('127.0.0.1')
+    await helper.close()
   })
 
   it('spawns channel processes with the packaged ripgrep directory on PATH', async () => {

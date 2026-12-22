@@ -32,6 +32,8 @@ seam 已经把执行与 agent 分开：`ctx.fs`、`ctx.subprocess` 与 `ctx.shel
 
 **认证：PSK 走 `node:tls` 的 `pskCallback`。** helper 首跑生成 256-bit secret 并写入 ACL 收紧的私有文件；用户把它放进 host 配置字段，对应 POSIX helper 的 deployment-owned `helperHash`。不匹配即 TLS 握手失败，无未认证降级。复用仓库已证明的 [SSH 流安全选项](../../../../packages/ssh/ssh/src/stream-security.ts)。
 
+**通过 SSH 到达 helper。** 监听器仍使用 loopback TLS-PSK。对于需要向外建立连接的部署，设置反向 SSH 选项后，helper 可以启动并监督一个带反向端口转发的 OpenSSH 客户端；宿主机的 `dsh-endpoint` 行随后指向 SSH 服务器上的转发地址。OpenSSH 负责可达性与主机真实性，PSK 握手仍然在隧道内运行。helper 要求非交互认证与已知主机密钥，记录客户端诊断信息，在客户端退出后按配置延迟重启，并在 helper 关闭时停止它。宿主侧转发或其他隧道仍然等价，因为端点只看到转发后的 TCP 地址。
+
 ### 远端命令约束
 
 helper 拥有 AppContainer profile 的生命周期：`appcontainer-profile.ensure` 创建或接管按 session key 命名的 profile，`appcontainer-profile.release` 删除它，helper 在启动时清扫所有 `dsh-ac-` 前缀的 profile，通道关闭时释放该通道准备的 profile。host 侧 `AppContainerFileSystemSandbox`（`@deepseek-ai/dsh-windows-endpoint/sandbox`）通过通道准备会话 profile，并返回参数表：以 helper 的私有 `--appcontainer-runner` 模式启动端点 helper。runner 为 profile SID 授予策略要求的 workspace 与 scratch 访问权限，准备位于 scratch 内的 `LOCALAPPDATA`，并通过下文的进程属性路径启动子进程。`@deepseek-ai/dsh-pwsh-endpoint/sandbox` 就是调用它的 executor 入口：把端点 pwsh 参数表与本次调用的策略交给 `ctx.sandbox.confine`，改用返回的参数表拼命令行，并按 provider 的拒绝方言与 runner 失败规则给结算的进程分类。策略的 workspace root 变成该次调用在 Windows 机器上的目录，因为宿主机侧的根在那边不对应任何路径。不带 sandbox 的 `dsh-pwsh-endpoint` 入口从不询问该 provider。executor 通过 shell seam 报告 `executionLocation: 'remote'`；shell 工具在每条结果上公布位置、在前台结果上公布沙箱事实，Session UI 把它们显示为已结束行上的标签，因此用户能从一行读出所在机器与约束状态。
@@ -135,6 +137,8 @@ AppContainer profile 生命周期由 `packages/experimental/windows-endpoint/tes
 整轮 agent 循环也在同一套线上对远端机器跑通。一个 headless 组合挂载端点 provider、把 Windows workspace 作为工作目录、并指定该机器上的 `ripgrepPath`，提供了 `pwsh`、`write`、`read`、`glob` 与 `grep`；模型创建了 `notes/agent-loop.txt`、读回、用 glob 列出、用 grep 找到，并打印了 PowerShell 主版本号，每个结果都带 Windows 路径与 `cwd: C:\projects\_tmp_endpoint_accept`。证据与驱动脚本的留痕放在 `build/live-evidence/windows-endpoint-helper/`。
 
 在 `C:\projects` 下创建的 Web Session 运行 `windows` preset：它读取了工作区 `AGENTS.md` 与一个项目 skill，spawn 出的子级在同一 preset 上用自己的 `read` 调用读取了 `AGENTS.md`，并通过 `document_convert` 把文档转换为 `C:\projects\_tmp_verify\report.pdf`；根请求的工具目录中没有 worktree 工具。远端 preset 挂载 agent 指令加载器、项目 skill provider 及其 `tool-skill` 消费方、委派行，以及 Office 工具。指令加载器与 skill provider 位于隔离 realm 内，因此它们的读取都经过端点；skill provider 在那里关闭 watcher 与宿主用户根，spawn 出的子级加入同一个 preset 代际，因此它的工具调用也在该 realm 中执行。`permission-presets` 仍然不挂载，因为它拒绝没有 `sandboxMode` 的 shell provider；worktree 行也不挂载，因为该服务在宿主上分配池并运行 Git。`document_convert` 与 `document_recalculate` 通过 `ctx.fs` 把产出的字节写到 `output` 路径，因此远端 workspace 能收到它们；未指定 `output` 时以 `OFFICE_UNSUPPORTED_REMOTE_WORKSPACE` 失败。
+
+反向 SSH 监督逻辑由 `packages/experimental/endpoint-helper/tests/reverse-ssh.spec.ts` 钉住（参数构造、诊断信息、重启与关闭、启动失败以及默认 spawn），同一包的 `args.spec.ts`、`service.spec.ts` 与 `helper.spec.ts` 覆盖选项校验、计划任务保留与 helper 接线。
 
 ## 延后项
 

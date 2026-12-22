@@ -19,6 +19,11 @@ import { createFileSystemExtension } from '@deepseek-ai/dsh-fs-endpoint/helper'
 import { createSubprocessExtension } from '@deepseek-ai/dsh-subprocess-endpoint/helper'
 import { environmentWithRipgrep, resolveRipgrepDirectory } from './ripgrep.ts'
 import {
+  startReverseSshTunnel,
+  type ReverseSshTunnelOptions,
+  type RunningReverseSshTunnel,
+} from './reverse-ssh.ts'
+import {
   AppContainerProfileManager,
   attachEndpointHelper,
   createAppContainerProfileExtension,
@@ -32,6 +37,9 @@ import {
 
 /** Interface the helper binds when the caller names none. */
 const DEFAULT_BIND = '127.0.0.1'
+
+/** Local address a tunnel uses when the listener binds every interface. */
+const LOOPBACK = '127.0.0.1'
 
 /** Failure classes the running helper reports. */
 export type EndpointHelperErrorCode = 'ENDPOINT_HELPER_LISTEN_FAILED'
@@ -52,6 +60,8 @@ export interface EndpointHelperOptions {
   readonly bind?: string
   /** Directory relative filesystem requests resolve against; defaults to the helper's own. */
   readonly cwd?: string
+  /** Reverse SSH tunnel settings; undefined starts no tunnel. */
+  readonly reverseSsh?: ReverseSshTunnelOptions
   /** Receives one line per accepted connection, closed connection, and listener state change. */
   readonly log?: (line: string) => void
   /** Test seams for the child-process factory and the Win32 Job host. */
@@ -75,7 +85,8 @@ export interface RunningEndpointHelper {
  * The listener accepts PSK-authenticated channels; each one receives the process primitives, the
  * filesystem request family, and the subprocess facts, and its helper is disposed when the channel
  * closes.
- * @param options - secret, port, optional bind address, filesystem working directory, logger, and test seams.
+ * @param options - secret, port, optional bind address, filesystem working directory, optional
+ *   reverse SSH tunnel settings, logger, and test seams.
  * @returns the running helper, whose `port` is the resolved listening port.
  * @throws EndpointTransportError with code `INVALID_SECRET` when the secret is not 64 hexadecimal characters.
  * @throws EndpointHelperError with code `ENDPOINT_HELPER_LISTEN_FAILED` when the bind fails.
@@ -152,10 +163,19 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
     remoteAddresses.push(socket.remoteAddress ?? 'unknown address')
   })
 
+  const tunnel: RunningReverseSshTunnel | undefined = options.reverseSsh === undefined
+    ? undefined
+    : startReverseSshTunnel(options.reverseSsh, {
+      localHost: bind === '0.0.0.0' ? LOOPBACK : bind,
+      localPort: server.port,
+      log,
+    })
+
   let closing: Promise<void> | undefined
   const close = async (): Promise<void> => {
     if (closing !== undefined) return closing
     closing = (async () => {
+      if (tunnel !== undefined) await tunnel.close()
       for (const helper of [...helpers]) helper.dispose()
       helpers.clear()
       if (profiles !== undefined) {
@@ -175,3 +195,5 @@ export async function startEndpointHelper(options: EndpointHelperOptions): Promi
 
   return { port: server.port, close }
 }
+
+export type { ReverseSshTunnelOptions, ReverseSshTunnelContext } from './reverse-ssh.ts'

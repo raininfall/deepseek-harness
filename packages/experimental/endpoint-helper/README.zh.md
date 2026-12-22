@@ -43,6 +43,14 @@ kind: "package-library"
 | `--install-service` | 关闭 | 注册监督该 helper 的计划任务后退出 |
 | `--uninstall-service` | 关闭 | 删除该计划任务后退出 |
 | `--service-task-name <name>` | `dsh-endpoint-helper` | 两个 service 选项创建或删除的任务名 |
+| `--reverse-ssh-host <host>` | 关闭 | SSH 服务器主机或别名；设置后启用 helper 的反向 SSH 隧道 |
+| `--reverse-ssh-port <n>` | OpenSSH 配置 | SSH 服务器端口 |
+| `--reverse-ssh-user <user>` | OpenSSH 配置 | SSH 用户 |
+| `--reverse-ssh-identity-file <path>` | OpenSSH 配置 | 私钥文件 |
+| `--reverse-ssh-program <path>` | `ssh` | OpenSSH 客户端可执行文件 |
+| `--reverse-ssh-remote-bind <addr>` | `127.0.0.1` | SSH 服务器上转发端口的绑定地址 |
+| `--reverse-ssh-remote-port <n>` | 与 `--reverse-ssh-host` 同时必填 | SSH 服务器上打开的端口 |
+| `--reverse-ssh-retry-ms <n>` | `5000` | 隧道进程退出后的重启延迟 |
 | `--appcontainer-runner ...` | 关闭 | host 侧 AppContainer provider 用来执行一条受约束命令的私有首参模式；不支持人工使用 |
 | `--help` | — | 打印用法后以 0 退出 |
 
@@ -59,7 +67,7 @@ dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret
 <a id="service-supervision"></a>
 ### 服务监督
 
-`--install-service` 注册一个计划任务，而不是直接监听。任务从 helper 自身目录运行同一个 Node 可执行文件，并带上 `--port`、`--bind` 与绝对的 `--secret-file`，因此被监督的启动复现了本条命令收到的设置。它以安装账户的交互令牌运行：不保存凭据，注册无需提权，只在该账户的会话中启动，并在账户注销或被强制终止时停止。
+`--install-service` 注册一个计划任务，而不是直接监听。任务从 helper 自身目录运行同一个 Node 可执行文件，并带上 `--port`、`--bind`、绝对的 `--secret-file` 与任意反向 SSH 隧道选项，因此被监督的启动复现了本条命令收到的设置。它以安装账户的交互令牌运行：不保存凭据，注册无需提权，只在该账户的会话中启动，并在账户注销或被强制终止时停止。
 
 触发器每五分钟重复一次，且已有 helper 在运行时忽略这次启动，因此退出的 helper 会在下一次重复时回来，最多五分钟后，两个 helper 也绝不会共用同一个端口。任务没有执行时限，不会因为使用电池而停止，并设置了 `StartWhenAvailable`。重复本身就是全部恢复机制：在验收机器上，Task Scheduler 的失败重启策略并没有重试被杀掉或以非零码退出的 action，因此任务里不带该策略。验收测了注册后的首次计划启动，以及五分钟后把被结束的 helper 重新拉起的重复；注销、重新登录与断电重启都没有实测。
 
@@ -133,6 +141,14 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 
 把宿主机配置里的 `host` 与 `port` 指向转发后的套接字（上面的 `127.0.0.1:3082`）。绑定局域网地址会把这个静态对称密钥发布到该网络；不要为了省掉隧道而这么做。
 
+也可以由 helper 自己建立隧道：设置 `--reverse-ssh-host` 与 `--reverse-ssh-remote-port`。helper 用 `-N -T` 与 `-R <remote-bind>:<remote-port>:<helper-bind>:<helper-port>` 运行配置的 OpenSSH 客户端；认证、用户、端口与 known hosts 默认取自 Windows 账户的 OpenSSH 配置，隧道选项可以覆盖它们。helper 要求 `BatchMode=yes`、`ExitOnForwardFailure=yes` 与 `StrictHostKeyChecking=yes`，因此主机密钥必须已在客户端的 known-hosts 文件中，且认证不能交互提示。它会记录隧道诊断信息，在客户端退出后按 `--reverse-ssh-retry-ms` 重启，并在 helper 关闭时停止客户端。
+
+```text
+dsh-endpoint-helper --port 3082 --secret-file C:\dsh-endpoint\secret --reverse-ssh-host mac.local --reverse-ssh-remote-port 3082
+```
+
+把宿主机配置指向 `--reverse-ssh-remote-bind` 与 `--reverse-ssh-remote-port`（使用上面的默认值时是 `127.0.0.1:3082`）。helper 继续在 SSH 隧道内提供其 TLS-PSK 监听器；隧道只改变宿主机到达该监听器的方式。
+
 ### 验证
 
 `scripts/verify-windows-endpoint.ts` 是端点验收驱动脚本。在仓库检出目录中针对已启动的 helper 运行它；它会通过一条真实的认证通道覆盖进程原语、各请求族与 AppContainer profile 操作。[Windows 执行端点子系统](../../../docs/subsystems/windows-endpoint.zh.md#deployment)给出完整的部署顺序，以及本包服务的验收标准。
@@ -163,6 +179,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 | [`src/secret.ts`](src/secret.ts) | 默认路径、首跑生成、校验与 ACL 限制 |
 | [`src/ripgrep.ts`](src/ripgrep.ts) | 打包 ripgrep 的查找，以及 spawn 进程继承的 `PATH` 条目 |
 | [`src/args.ts`](src/args.ts) | 命令行解析、类型化用法错误与帮助文本 |
+| [`src/reverse-ssh.ts`](src/reverse-ssh.ts) | 反向 SSH 参数构造、进程日志、重启与关闭 |
 | [`src/bin.ts`](src/bin.ts) | 可执行入口：输出行、信号关闭与退出码 |
 | [`src/service.ts`](src/service.ts) | 计划任务 XML、`schtasks` 注册与删除 |
 | `tests/` | 参数解析、secret 创建与复用、模拟 Windows ACL、用替身 `schtasks` 验证任务注册，以及真实临时端口上的通道往返 |
@@ -191,7 +208,7 @@ ssh -N -L 3082:127.0.0.1:3082 <user>@<windows-machine>
 - **Windows ACL 不可携带** —— 把 secret 文件复制到另一个账户或另一台机器不会带上该限制。在目标机器上运行一次 helper，或重新执行 `icacls`。
 - **Koffi 需手工安装** —— 打包产物没有它也能启动，但第一次 `spawn` 需要 `lib/bin.js` 旁边的 `node_modules/koffi`；helper 不负责安装或修复它。
 - **ripgrep 需手工安装** —— helper 只把 npm 安装的 `@vscode/ripgrep` 加入子进程 `PATH`；没有它时远端搜索必须显式给出 `ripgrepPath`。
-- **loopback 需要隧道** —— 默认绑定没有证书路径，因此从另一台机器访问 helper 需要 SSH 端口转发或等价隧道。没有中继、发现或 TLS 回退。
+- **loopback 需要隧道** —— 默认绑定没有证书路径，因此从另一台机器访问 helper 需要宿主侧 SSH 端口转发、helper 的反向 SSH 隧道或等价隧道。没有中继、发现或 TLS 回退。
 - **监督需要已登录账户** —— 注册的任务通过交互令牌运行，因此只有安装账户登录时才启动，账户注销时停止。没有开机即启动，也不为其他账户启动，且登录后的首次启动没有实测。需要任何人登录前就运行 helper 的部署应在 `lib/bin.js` 之外自行提供监督。
 - **没有配置文件或环境变量覆盖** —— 每个设置都通过命令行选项传入，`--secret-file` 按原样使用，因此由 shell 计算出的路径必须已经展开。
 

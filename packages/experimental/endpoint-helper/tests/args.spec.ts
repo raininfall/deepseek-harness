@@ -33,6 +33,7 @@ describe('endpoint helper arguments', () => {
       showSecret: false,
       serviceAction: undefined,
       serviceTaskName: 'dsh-endpoint-helper',
+      reverseSsh: undefined,
       help: false,
     })
     expect(DEFAULT_HELPER_PORT).toBe(3082)
@@ -47,6 +48,7 @@ describe('endpoint helper arguments', () => {
       showSecret: false,
       serviceAction: undefined,
       serviceTaskName: 'dsh-endpoint-helper',
+      reverseSsh: undefined,
       help: false,
     })
     expect(parseHelperArgs(['--port=4001', '--bind=127.0.0.3', '--secret-file=/tmp/other'])).toEqual({
@@ -56,8 +58,81 @@ describe('endpoint helper arguments', () => {
       showSecret: false,
       serviceAction: undefined,
       serviceTaskName: 'dsh-endpoint-helper',
+      reverseSsh: undefined,
       help: false,
     })
+  })
+
+  it('parses reverse SSH options and keeps the OpenSSH defaults when they are omitted', () => {
+    expect(parseHelperArgs([
+      '--reverse-ssh-host', 'mac.local',
+      '--reverse-ssh-port', '2222',
+      '--reverse-ssh-user', 'rain',
+      '--reverse-ssh-identity-file', 'C:\\keys\\id_ed25519',
+      '--reverse-ssh-program', 'C:\\OpenSSH\\ssh.exe',
+      '--reverse-ssh-remote-bind', '127.0.0.2',
+      '--reverse-ssh-remote-port', '3082',
+      '--reverse-ssh-retry-ms', '2500',
+    ]).reverseSsh).toEqual({
+      program: 'C:\\OpenSSH\\ssh.exe',
+      host: 'mac.local',
+      port: 2222,
+      user: 'rain',
+      identityFile: 'C:\\keys\\id_ed25519',
+      remoteBind: '127.0.0.2',
+      remotePort: 3082,
+      retryDelayMs: 2500,
+    })
+    expect(parseHelperArgs([
+      '--reverse-ssh-host', 'mac.local',
+      '--reverse-ssh-remote-port', '3082',
+    ]).reverseSsh).toEqual({
+      program: 'ssh',
+      host: 'mac.local',
+      remoteBind: '127.0.0.1',
+      remotePort: 3082,
+      retryDelayMs: 5000,
+    })
+  })
+
+  it('rejects reverse SSH settings that lack a destination or forwarded port', () => {
+    for (const option of [
+      '--reverse-ssh-port',
+      '--reverse-ssh-user',
+      '--reverse-ssh-identity-file',
+      '--reverse-ssh-program',
+      '--reverse-ssh-remote-bind',
+      '--reverse-ssh-remote-port',
+      '--reverse-ssh-retry-ms',
+    ]) {
+      const args = option === '--reverse-ssh-retry-ms' ? [option, '1000'] : option === '--reverse-ssh-port' || option === '--reverse-ssh-remote-port'
+        ? [option, '3082']
+        : [option, 'value']
+      const error = rejection(args)
+      expect(error.code, option).toBe('INCOMPLETE_REVERSE_SSH')
+      expect(error.message).toContain('requires --reverse-ssh-host')
+    }
+    const missingRemotePort = rejection(['--reverse-ssh-host', 'mac.local'])
+    expect(missingRemotePort.code).toBe('INCOMPLETE_REVERSE_SSH')
+    expect(missingRemotePort.message).toContain('--reverse-ssh-remote-port')
+  })
+
+  it('rejects unsafe reverse SSH destinations, bad ports, and bad retry delays', () => {
+    for (const host of ['-oProxyCommand=bad', 'has space', 'line\nbreak']) {
+      const error = rejection(['--reverse-ssh-host', host, '--reverse-ssh-remote-port', '3082'])
+      expect(error.code, host).toBe('INVALID_REVERSE_SSH_HOST')
+      expect(error.message).toContain('--reverse-ssh-host')
+    }
+    for (const option of ['--reverse-ssh-port', '--reverse-ssh-remote-port']) {
+      const error = rejection(['--reverse-ssh-host', 'mac.local', '--reverse-ssh-remote-port', '3082', option, '0'])
+      expect(error.code, option).toBe('INVALID_PORT')
+      expect(error.message).toContain(option)
+    }
+    for (const value of ['-1', 'abc', '0', '2147483648']) {
+      const error = rejection(['--reverse-ssh-host', 'mac.local', '--reverse-ssh-remote-port', '3082', '--reverse-ssh-retry-ms', value])
+      expect(error.code, value).toBe('INVALID_RETRY_DELAY')
+      expect(error.message).toContain('--reverse-ssh-retry-ms')
+    }
   })
 
   it('accepts the boolean options without a value', () => {
@@ -159,6 +234,8 @@ describe('endpoint helper arguments', () => {
       '--install-service',
       '--uninstall-service',
       '--service-task-name',
+      '--reverse-ssh-host',
+      '--reverse-ssh-remote-port',
       '--help',
     ]) {
       expect(usage).toContain(option)

@@ -15,8 +15,8 @@
   en: 4a3088b1fea8c25b
   zh: 276a0bf6f4dd82d6
 /agent-note-windows-remote-execution-endpoint/decision/scope-decisions:
-  en: 05c75662a00e2f0e
-  zh: 2b64aaa11bf28b4c
+  en: 6604f347f2af1f24
+  zh: e3a8262609a77482
 /agent-note-windows-remote-execution-endpoint/decision/remote-command-confinement:
   en: e87a63b8e2c64474
   zh: fb98a3ff4873df59
@@ -36,8 +36,8 @@
   en: 5c31ae2c4b941483
   zh: 4a16daf241ee6b66
 /agent-note-windows-remote-execution-endpoint/verification:
-  en: 394f734a39847a3a
-  zh: 7ce7ad422f0192ad
+  en: b332f217853f429e
+  zh: 198ded5687e109d2
 /agent-note-windows-remote-execution-endpoint/deferred-work:
   en: 282786a90927bcdd
   zh: 3598eac81efc2bce

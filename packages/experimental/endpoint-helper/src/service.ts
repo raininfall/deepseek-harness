@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import { windowsCommandLine } from '@deepseek-ai/dsh-windows-endpoint'
+import type { ReverseSshTunnelOptions } from './reverse-ssh.ts'
 
 /** Task name used when `--service-task-name` is absent. */
 export const DEFAULT_SERVICE_TASK_NAME = 'dsh-endpoint-helper'
@@ -69,6 +70,8 @@ export interface HelperServiceEndpoint {
   readonly bind: string
   /** Secret file the supervised helper reads; already absolute. */
   readonly secretFile: string
+  /** Reverse SSH tunnel settings the supervised helper starts; omitted starts no tunnel. */
+  readonly reverseSsh?: ReverseSshTunnelOptions
 }
 
 /** Settings one supervised start needs. */
@@ -135,15 +138,31 @@ export function serviceTaskFromEndpoint(
   options: HelperServiceTaskOptions,
 ): HelperServiceTask {
   const command = options.execPath ?? process.execPath
+  const args = [
+    options.binPath,
+    '--port', String(endpoint.port),
+    '--bind', endpoint.bind,
+    '--secret-file', endpoint.secretFile,
+  ]
+  const ssh = endpoint.reverseSsh
+  if (ssh !== undefined) {
+    args.push(
+      '--reverse-ssh-program', ssh.program,
+      '--reverse-ssh-host', ssh.host,
+    )
+    if (ssh.port !== undefined) args.push('--reverse-ssh-port', String(ssh.port))
+    if (ssh.user !== undefined) args.push('--reverse-ssh-user', ssh.user)
+    if (ssh.identityFile !== undefined) args.push('--reverse-ssh-identity-file', ssh.identityFile)
+    args.push(
+      '--reverse-ssh-remote-bind', ssh.remoteBind,
+      '--reverse-ssh-remote-port', String(ssh.remotePort),
+      '--reverse-ssh-retry-ms', String(ssh.retryDelayMs),
+    )
+  }
   return {
     taskName: options.taskName,
     command,
-    args: [
-      options.binPath,
-      '--port', String(endpoint.port),
-      '--bind', endpoint.bind,
-      '--secret-file', endpoint.secretFile,
-    ],
+    args,
     workingDirectory: dirname(options.binPath),
     startBoundary: formatStartBoundary(new Date(options.now.getTime() + SERVICE_START_DELAY_MS)),
   }

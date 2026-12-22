@@ -69,6 +69,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       secret: loaded.secret,
       port: args.port,
       bind: args.bind,
+      ...(args.reverseSsh === undefined ? {} : { reverseSsh: args.reverseSsh }),
       log: print,
     })
   } catch (error) {
@@ -120,7 +121,12 @@ function runServiceCommand(args: HelperArguments): number {
   try {
     installHelperService(
       serviceTaskFromEndpoint(
-        { port: args.port, bind: args.bind, secretFile },
+        {
+          port: args.port,
+          bind: args.bind,
+          secretFile,
+          ...(args.reverseSsh === undefined ? {} : { reverseSsh: args.reverseSsh }),
+        },
         {
           taskName: args.serviceTaskName,
           binPath: process.argv[1] ?? fileURLToPath(import.meta.url),
