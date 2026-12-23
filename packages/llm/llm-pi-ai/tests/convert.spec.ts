@@ -826,6 +826,34 @@ describe('toStreamChunks', () => {
     expect(chunks[1]).toEqual({ type: 'tool-call-delta', index: 0, id: '', argumentsDelta: '{}' })
   })
 
+  it('rejects a completed tool call with an empty id as a malformed response', async () => {
+    await expect(collect(toStreamChunks(feed(
+      { type: 'toolcall_start', contentIndex: 0, partial: assistant() },
+      { type: 'toolcall_delta', contentIndex: 0, delta: '{}', partial: assistant() },
+      {
+        type: 'toolcall_end',
+        contentIndex: 0,
+        toolCall: { type: 'toolCall', id: '', name: 'f', arguments: {} },
+        partial: assistant(),
+      },
+      { type: 'done', reason: 'toolUse', message: assistant({ stopReason: 'toolUse' }) },
+    )))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+  })
+
+  it('rejects a completed tool call with an empty name as a malformed response', async () => {
+    await expect(collect(toStreamChunks(feed(
+      { type: 'toolcall_start', contentIndex: 0, partial: assistant() },
+      { type: 'toolcall_delta', contentIndex: 0, delta: '{}', partial: assistant() },
+      {
+        type: 'toolcall_end',
+        contentIndex: 0,
+        toolCall: { type: 'toolCall', id: 'call-1', name: '', arguments: {} },
+        partial: assistant(),
+      },
+      { type: 'done', reason: 'toolUse', message: assistant({ stopReason: 'toolUse' }) },
+    )))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+  })
+
   it('maps error events to error finish chunks (in-stream error style)', async () => {
     const error = assistant({ stopReason: 'error', errorMessage: 'boom', usage: usage(1, 0) })
     const chunks = await collect(toStreamChunks(feed(

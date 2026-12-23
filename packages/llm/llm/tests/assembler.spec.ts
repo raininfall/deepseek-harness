@@ -111,6 +111,27 @@ describe('BlockAssembler', () => {
     ])
   })
 
+  it('assembles tool-call with generated id fallback when the delta id is empty', () => {
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-start', index: 0, blockType: 'tool-call' })
+    assembler.push({ type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>(''), name: 'echo', argumentsDelta: '{}' })
+    expect(assembler.blocks()).toEqual([
+      { type: 'tool-call', id: brandString<ToolCallId>('call-0'), name: 'echo', arguments: '{}' },
+    ])
+  })
+
+  it('assembles tool-call with generated id fallback when block-end id is empty', () => {
+    const assembler = new BlockAssembler()
+    assembler.push({
+      type: 'block-end',
+      index: 0,
+      block: { type: 'tool-call', id: brandString<ToolCallId>(''), name: 'echo', arguments: '{}' },
+    })
+    expect(assembler.blocks()).toEqual([
+      { type: 'tool-call', id: brandString<ToolCallId>('call-0'), name: 'echo', arguments: '{}' },
+    ])
+  })
+
   it('exposes usage via the getter when a usage chunk was received', () => {
     const assembler = new BlockAssembler()
     assembler.push({ type: 'text-delta', index: 0, text: 'msg' })

@@ -302,6 +302,9 @@ export async function* toStreamChunks(
         break
       }
       case 'toolcall_end':
+        if (event.toolCall.id.length === 0 || event.toolCall.name.length === 0) {
+          throw new LlmError('pi-ai stream: empty tool identity', 'MALFORMED_RESPONSE')
+        }
         if (event.toolCall.argumentsError !== undefined) {
           argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`
           break
